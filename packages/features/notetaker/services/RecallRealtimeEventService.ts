@@ -119,7 +119,7 @@ export const MEETING_AGENT_COMMANDS_PER_MINUTE = 4;
 
 export const MAX_SPEECH_WAIT_MS = 45_000;
 
-export const DEFAULT_ACK_DELAY_MS = 4_000;
+export const DEFAULT_ACK_DELAY_MS = 900;
 
 export type RecallRealtimeOutcome =
   | "DISABLED"
@@ -174,7 +174,7 @@ export class RecallRealtimeEventService {
     this.store = options.store ?? new MeetingAgentStateStore();
     this.now = options.now ?? (() => new Date());
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
-    this.ackDelayMs = options.ackDelayMs ?? DEFAULT_ACK_DELAY_MS;
+    this.ackDelayMs = options.ackDelayMs ?? deps.config.agent.ackDelayMs ?? DEFAULT_ACK_DELAY_MS;
   }
 
   async handle(envelope: RecallRealtimeEnvelope, deliveryId: string | null): Promise<RecallRealtimeOutcome> {
@@ -349,8 +349,9 @@ export class RecallRealtimeEventService {
     const queuedMs = startedAt - context.enqueuedAt;
     const ackMessage = looksPolish(context.command) ? POLISH_ACK_MESSAGE : ACK_MESSAGE;
 
-    // Long runs (browser mode can take minutes) leave the meeting thinking the bot did not hear,
-    // so a run that stays silent past the delay posts one short acknowledgement first.
+    // Fast ack (<1s): a run that stays silent past the delay posts one short
+    // acknowledgement first, both in chat and (for voice runs) as audio, so the
+    // meeting hears something within ~1s even when the LLM + TTS take seconds.
     let acked = false;
     let replied = false;
     let ackTimer: ReturnType<typeof setTimeout> | null = null;
@@ -360,9 +361,16 @@ export class RecallRealtimeEventService {
       if (replied || acked) return;
       acked = true;
       // The ack goes through postChatMessage so its echo is ignored, but it is not an AGENT line.
-      pendingAck = this.postBestEffort(botId, sessionId, ackMessage).then((posted) => {
+      // Chat + voice ack run in parallel; the reply below awaits pendingAck so order is preserved.
+      const chatAck = this.postBestEffort(botId, sessionId, ackMessage).then((posted) => {
         acked = posted;
       });
+      if (voiceRun && !voiceRun.interrupted) {
+        const voiceAck = this.speakBestEffort(botId, sessionId, ackMessage, voiceRun).catch(() => undefined);
+        pendingAck = Promise.all([chatAck, voiceAck]).then(() => undefined);
+      } else {
+        pendingAck = chatAck.then(() => undefined);
+      }
     };
     const cancelAck = () => {
       if (ackTimer) clearTimeout(ackTimer);
@@ -392,12 +400,31 @@ export class RecallRealtimeEventService {
             // An ack already in flight must land before the reply so chat reads in order.
             await pendingAck;
             const reply = stripLeadingAgentName(text);
-            for (const part of splitChatMessage(reply)) {
-              await this.postChatMessage(botId, part);
+            const parts = splitChatMessage(reply);
+            if (!voiceRun) {
+              for (const part of parts) {
+                await this.postChatMessage(botId, part);
+              }
+              // Recording the whole reply lets later commands see the bot's earlier answers; its chat echo is ignored.
+              // Only recorded when the chat POST succeeded, so a failed send is not replayed as context.
+              this.store.appendLine(botId, {
+                source: "AGENT",
+                speakerName: null,
+                text: reply,
+                at: this.now(),
+              });
+              return;
             }
-            // Recording the whole reply lets later commands see the bot's earlier answers; its chat echo is ignored.
+            // Parallel chat + TTS: ElevenLabs synthesis starts while the chat POST
+            // is still in flight instead of waiting for it, saving ~0.3-0.8s.
+            const chatWork = (async () => {
+              for (const part of parts) {
+                await this.postChatMessage(botId, part);
+              }
+            })();
+            const voiceWork = this.speakBestEffort(botId, sessionId, reply, voiceRun);
+            await Promise.all([chatWork, voiceWork]);
             this.store.appendLine(botId, { source: "AGENT", speakerName: null, text: reply, at: this.now() });
-            if (voiceRun) await this.speakBestEffort(botId, sessionId, reply, voiceRun);
           },
           startScreenshare: (url) => recallClient.startScreenshare(botId, url),
           stopScreenshare: async () => {

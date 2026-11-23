@@ -63,6 +63,8 @@ type NotetakerConfig = {
   agent: {
     enabled: boolean;
     model: string;
+    fastModel: string;
+    ackDelayMs: number;
     speechProvider: NotetakerAgentSpeechProvider;
     maxCommandsPerMeeting: number;
     // isNotetakerAgentVoiceUsable decides whether replies can actually be spoken
@@ -85,6 +87,8 @@ type NotetakerConfig = {
 
 const DEFAULT_SUMMARY_MODEL = "claude-opus-5-5";
 const DEFAULT_AGENT_MODEL = "claude-opus-5-5";
+const DEFAULT_AGENT_FAST_MODEL = "claude-haiku-4-5";
+const DEFAULT_AGENT_ACK_DELAY_MS = 900;
 const DEFAULT_AGENT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb";
 const DEFAULT_AGENT_TTS_MODEL = "eleven_flash_v2_5";
 const DEFAULT_PLATFORMS: NotetakerPlatformDto[] = ["GOOGLE_MEET"];
@@ -256,6 +260,11 @@ const configObjectSchema = z.object({
     .string()
     .optional()
     .transform((value) => value ?? DEFAULT_AGENT_MODEL),
+  NOTETAKER_AGENT_FAST_MODEL: z
+    .string()
+    .optional()
+    .transform((value) => value ?? DEFAULT_AGENT_FAST_MODEL),
+  NOTETAKER_AGENT_ACK_DELAY_MS: limitSchema(DEFAULT_AGENT_ACK_DELAY_MS),
   NOTETAKER_AGENT_SPEECH_PROVIDER: z
     .enum(["none", "deepgram", "recallai_en"])
     .optional()
@@ -369,6 +378,8 @@ function getNotetakerConfig(env: NodeJS.ProcessEnv = process.env): NotetakerConf
     agent: {
       enabled: parsed.NOTETAKER_AGENT_ENABLED,
       model: parsed.NOTETAKER_AGENT_MODEL,
+      fastModel: parsed.NOTETAKER_AGENT_FAST_MODEL,
+      ackDelayMs: parsed.NOTETAKER_AGENT_ACK_DELAY_MS,
       speechProvider: parsed.NOTETAKER_AGENT_SPEECH_PROVIDER,
       maxCommandsPerMeeting: parsed.NOTETAKER_AGENT_MAX_COMMANDS_PER_MEETING,
       voice: {

@@ -34,6 +34,7 @@ function createNotetakerMeetingAgent(params: {
   return new ClaudeMeetingAgent({
     client: new Anthropic({ apiKey: config.anthropicApiKey, maxRetries: 1, timeout: 60_000 }),
     model: config.agent.model,
+    fastModel: config.agent.fastModel,
     logger,
     browserVision: config.agentBrowser.visionEnabled,
   });

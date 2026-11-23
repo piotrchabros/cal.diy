@@ -525,6 +525,8 @@ describe("getNotetakerConfig agent", () => {
     expect(getNotetakerConfig(env()).agent).toEqual({
       enabled: false,
       model: "claude-opus-5-5",
+      fastModel: "claude-haiku-4-5",
+      ackDelayMs: 900,
       speechProvider: "NONE",
       maxCommandsPerMeeting: 30,
       voice: {
@@ -568,6 +570,16 @@ describe("getNotetakerConfig agent", () => {
     expect(getNotetakerConfig(env({ NOTETAKER_AGENT_MODEL: " custom-model " })).agent.model).toBe(
       "custom-model"
     );
+  });
+
+  it("returns a custom fast model trimmed with 900ms ack default", () => {
+    const agent = getNotetakerConfig(env({ NOTETAKER_AGENT_FAST_MODEL: " custom-fast " })).agent;
+    expect(agent.fastModel).toBe("custom-fast");
+    expect(agent.ackDelayMs).toBe(900);
+  });
+
+  it("parses a custom ack delay", () => {
+    expect(getNotetakerConfig(env({ NOTETAKER_AGENT_ACK_DELAY_MS: " 1500 " })).agent.ackDelayMs).toBe(1500);
   });
 
   it("parses a custom max commands per meeting", () => {

@@ -632,7 +632,7 @@ describe("RecallRealtimeEventService", () => {
     const firstHandle = service.handle(chatEnvelope("BlueBeeBot, summarise the budget"), "d-1");
     const secondHandle = service.handle(chatEnvelope("BlueBeeBot, list the actions", BOB), "d-2");
     await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-    advance(2_000);
+    advance(500);
     first.resolve(COMPLETED);
     await Promise.all([firstHandle, secondHandle]);
 
@@ -642,7 +642,7 @@ describe("RecallRealtimeEventService", () => {
       kind: "CHAT",
       outcome: "COMPLETED",
       iterations: 1,
-      durationMs: 2_000,
+      durationMs: 500,
       queuedMs: 0,
       acked: false,
     });
@@ -653,7 +653,7 @@ describe("RecallRealtimeEventService", () => {
       outcome: "COMPLETED",
       iterations: 3,
       durationMs: 1_500,
-      queuedMs: 2_000,
+      queuedMs: 500,
       acked: false,
     });
     expect(logger.info).not.toHaveBeenCalled();
@@ -696,7 +696,7 @@ describe("RecallRealtimeEventService", () => {
       replyAfter(run, gate.promise, "Here is the answer");
 
       const handled = service.handle(speechEnvelope("BlueBeeBot, open the report"), null);
-      await vi.advanceTimersByTimeAsync(3_999);
+      await vi.advanceTimersByTimeAsync(899);
       expect(sentMessages(recallClient)).toEqual([]);
       await vi.advanceTimersByTimeAsync(1);
       expect(sentMessages(recallClient)).toEqual(["On it…"]);
@@ -706,8 +706,10 @@ describe("RecallRealtimeEventService", () => {
       gate.resolve();
       await expect(handled).resolves.toBe("HANDLED");
       expect(sentMessages(recallClient)).toEqual(["On it…", "Here is the answer"]);
-      expect(synthesize).toHaveBeenCalledTimes(1);
-      expect(synthesize).toHaveBeenCalledWith("Here is the answer");
+      // Voice ack + voice answer: ack is synthesized first, then the reply.
+      expect(synthesize).toHaveBeenCalledTimes(2);
+      expect(synthesize).toHaveBeenNthCalledWith(1, "On it…");
+      expect(synthesize).toHaveBeenNthCalledWith(2, "Here is the answer");
       expect(logger.warn).toHaveBeenCalledWith("Meeting agent run", expect.objectContaining({ acked: true }));
     });
 
@@ -721,7 +723,7 @@ describe("RecallRealtimeEventService", () => {
         chatEnvelope("BlueBeeBot, pokaz mi raport, prosze. Czy jest gotowy"),
         "d-1"
       );
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(900);
       gate.resolve();
       await handled;
 
@@ -740,7 +742,7 @@ describe("RecallRealtimeEventService", () => {
       });
 
       const handled = service.handle(chatEnvelope("BlueBeeBot, open the report"), "d-1");
-      await vi.advanceTimersByTimeAsync(1_000);
+      await vi.advanceTimersByTimeAsync(800);
       gate.resolve();
       await vi.advanceTimersByTimeAsync(10_000);
       finish.resolve(COMPLETED);
@@ -760,7 +762,7 @@ describe("RecallRealtimeEventService", () => {
       replyAfter(run, gate.promise, "Answer one");
 
       const handled = service.handle(chatEnvelope("BlueBeeBot, open the report"), "d-1");
-      await vi.advanceTimersByTimeAsync(4_000);
+      await vi.advanceTimersByTimeAsync(900);
       gate.resolve();
       await handled;
 
@@ -806,7 +808,7 @@ describe("RecallRealtimeEventService", () => {
       const firstHandle = service.handle(chatEnvelope("BlueBeeBot, task one"), "d-1");
       const secondHandle = service.handle(chatEnvelope("BlueBeeBot, task two", BOB), "d-2");
       await vi.waitFor(() => expect(run).toHaveBeenCalledTimes(1));
-      advance(3_000);
+      advance(500);
       first.resolve(COMPLETED);
       await Promise.all([firstHandle, secondHandle]);
 

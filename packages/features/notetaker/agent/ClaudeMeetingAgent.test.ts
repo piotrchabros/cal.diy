@@ -574,3 +574,78 @@ describe("ClaudeMeetingAgent", () => {
     });
   });
 });
+
+describe("ClaudeMeetingAgent fast path", () => {
+  function setupFast(responses: Array<BetaMessage | Error>) {
+    const requests: BetaMessageCreateParamsNonStreaming[] = [];
+    let index = 0;
+    const create = vi.fn(async (params: BetaMessageCreateParamsNonStreaming): Promise<BetaMessage> => {
+      requests.push(structuredClone(params));
+      const next = responses[Math.min(index, responses.length - 1)];
+      index += 1;
+      if (next instanceof Error) throw next;
+      return next;
+    });
+    const client: AnthropicAgentMessagesClient = { beta: { messages: { create } } };
+    const logger = createLogger();
+    const actions = createActions();
+    const agent = new ClaudeMeetingAgent({
+      client,
+      model: MODEL,
+      fastModel: "claude-haiku-4-5",
+      logger,
+    });
+    return { agent, create, requests, actions };
+  }
+
+  it("routes a simple question to the fast model with chat-only tools", async () => {
+    const { agent, requests, actions } = setupFast([
+      buildMessage("tool_use", [toolUse("toolu_1", "send_chat_message", { text: "Cześć!" })]),
+    ]);
+
+    const result = await agent.run(
+      { command: "przywitaj się krótko", speakerName: "Anna", source: "SPEECH", recentLines: [] },
+      actions
+    );
+
+    expect(requests).toHaveLength(1);
+    expect(requests[0].model).toBe("claude-haiku-4-5");
+    expect(requests[0].max_tokens).toBe(512);
+    expect(toolNames(requests[0])).toEqual(["send_chat_message"]);
+    expect(result).toEqual({ outcome: "COMPLETED", iterations: 1, chatMessagesSent: 1 });
+    expect(actions.sendChatMessage).toHaveBeenCalledWith("Cześć!");
+  });
+
+  it("falls back to the full model when the fast call needs other tools", async () => {
+    const { agent, requests, actions } = setupFast([
+      buildMessage("tool_use", [toolUse("toolu_1", "web_search", { query: "x" })]),
+      buildMessage("tool_use", [toolUse("toolu_2", "send_chat_message", { text: "Done" })]),
+      buildMessage("end_turn", [textBlock("Done.")]),
+    ]);
+
+    const result = await agent.run(
+      { command: "przypomnij co ustaliliśmy", speakerName: "Anna", source: "CHAT", recentLines: [] },
+      actions
+    );
+
+    expect(requests.length).toBeGreaterThanOrEqual(2);
+    expect(requests[0].model).toBe("claude-haiku-4-5");
+    expect(requests[1].model).toBe(MODEL);
+    expect(result.chatMessagesSent).toBe(1);
+  });
+
+  it("classifies web-lookup commands as not simple", async () => {
+    const { isSimpleMeetingCommand } = await import("./ClaudeMeetingAgent");
+    expect(isSimpleMeetingCommand("przywitaj się krótko")).toBe(true);
+    expect(isSimpleMeetingCommand("what is the weather in Paris?")).toBe(false);
+    expect(isSimpleMeetingCommand("pokaż stronę https://example.com")).toBe(false);
+  });
+
+  it("finds the first complete sentence for early flush", async () => {
+    const { findFirstCompleteSentence } = await import("./ClaudeMeetingAgent");
+    expect(findFirstCompleteSentence("Cześć, jestem BlueBeeBot i chętnie pomogę! Reszta...")).toBe(
+      "Cześć, jestem BlueBeeBot i chętnie pomogę!"
+    );
+    expect(findFirstCompleteSentence("za krótki")).toBeNull();
+  });
+});
