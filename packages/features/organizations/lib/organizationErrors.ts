@@ -40,4 +40,5 @@ export const ORGANIZATION_ERRORS = {
   lastOwnerCannotBeDeleted: "organization_last_owner_cannot_be_deleted",
   memberNotOwner: "organization_member_not_owner",
   invalidInviteEmail: "organization_invalid_invite_email",
+  invitationNotPending: "organization_invitation_not_pending",
 } as const;

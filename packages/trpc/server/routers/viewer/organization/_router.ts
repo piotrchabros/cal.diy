@@ -20,6 +20,8 @@ import {
   ZListOrganizationTeamsInput,
   ZRemoveOrganizationMemberInput,
   ZRemoveOrganizationMemberOutput,
+  ZResendOrganizationInviteInput,
+  ZResendOrganizationInviteOutput,
   ZTestOrganizationSmtpSettingsInput,
   ZTestOrganizationSmtpSettingsOutput,
   ZUpdateOrganizationEmailSenderInput,
@@ -124,6 +126,23 @@ export const organizationRouter = router({
         actorName: ctx.user.name || ctx.user.email,
         email: input.email,
         role: input.role,
+      });
+    }),
+  resendInvite: organizationMemberProcedure
+    .input(ZResendOrganizationInviteInput)
+    .output(ZResendOrganizationInviteOutput)
+    .mutation(async ({ ctx, input }) => {
+      // Each resend sends an email, so it is throttled per actor
+      await checkRateLimitAndThrowError({
+        rateLimitingType: "core",
+        identifier: `orgInviteResend:${ctx.user.id}`,
+      });
+      const service = await loadMembershipService();
+      return service.resendInvite({
+        organizationId: ctx.organizationId,
+        actorUserId: ctx.user.id,
+        actorName: ctx.user.name || ctx.user.email,
+        userId: input.userId,
       });
     }),
   updateRole: organizationMemberProcedure

@@ -1,6 +1,7 @@
 import { ErrorWithCode } from "@calcom/lib/errors";
 import { MembershipRole } from "@calcom/prisma/enums";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { TeamInviteService } from "./TeamInviteService";
 import { TeamMembersService } from "./TeamMembersService";
 
 vi.mock("@calcom/features/organizations/di/OrganizationUrlService.container", () => ({
@@ -911,12 +912,13 @@ describe("TeamMembersService", () => {
       return { service, teamRepo, sendInviteEmail };
     };
 
-    it("reuses a still-valid token", async () => {
+    it("renews a still-valid token and forwards renewToken to the invite service", async () => {
       const { service, teamRepo, sendInviteEmail } = setup({
         id: 1,
         token: "pending-token",
         expires: new Date(Date.now() + 24 * 60 * 60 * 1000),
       });
+      const sendInviteSpy = vi.spyOn(TeamInviteService.prototype, "sendInvite");
 
       await service.resendInvite({
         teamId: 7,
@@ -925,13 +927,25 @@ describe("TeamMembersService", () => {
         email: "ada@example.com",
       });
 
-      expect(teamRepo.createTeamInviteToken).not.toHaveBeenCalled();
+      expect(sendInviteSpy).toHaveBeenCalledWith(expect.objectContaining({ renewToken: true }));
+      sendInviteSpy.mockRestore();
+      expect(teamRepo.deleteTeamInviteTokens).toHaveBeenCalledWith({ teamId: 7, email: "ada@example.com" });
+      expect(teamRepo.createTeamInviteToken).toHaveBeenCalledWith(
+        expect.objectContaining({
+          teamId: 7,
+          email: "ada@example.com",
+          expires: expect.any(Date),
+        })
+      );
+      const { expires } = teamRepo.createTeamInviteToken.mock.calls[0][0];
+      expect(expires.getTime()).toBeGreaterThan(Date.now() + 6 * 24 * 60 * 60 * 1000);
       expect(sendInviteEmail).toHaveBeenCalledWith(
         expect.objectContaining({
           locale: "pl",
-          joinLink: expect.stringContaining("/auth/team-invite?token=pending-token"),
+          joinLink: expect.stringContaining("/auth/team-invite?token="),
         })
       );
+      expect(sendInviteEmail.mock.calls[0][0].joinLink).not.toContain("pending-token");
     });
 
     it("rotates an expired token", async () => {

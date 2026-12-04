@@ -251,6 +251,27 @@ describe("PrismaOrganizationMembershipRepository", () => {
     expect(result).toBe(1);
   });
 
+  it("findPendingOwners lists not accepted owners in invite order", async () => {
+    const { repository, membership } = buildRepository();
+    membership.findMany.mockResolvedValue([
+      { user: { id: 7, name: "Ann", email: "ann@example.com" } },
+      { user: { id: 9, name: null, email: "bob@example.com" } },
+    ]);
+
+    const result = await repository.findPendingOwners(1);
+
+    expect(membership.findMany).toHaveBeenCalledWith({
+      where: { teamId: 1, role: "OWNER", accepted: false },
+      orderBy: { id: "asc" },
+      select: { user: { select: { id: true, name: true, email: true } } },
+    });
+    expect(membership.findMany.mock.calls[0][0]).not.toHaveProperty("include");
+    expect(result).toEqual([
+      { userId: 7, name: "Ann", email: "ann@example.com" },
+      { userId: 9, name: null, email: "bob@example.com" },
+    ]);
+  });
+
   it("updateRole updates the membership role", async () => {
     const { repository, membership } = buildRepository();
     membership.update.mockResolvedValue({ userId: 7, role: "ADMIN" });

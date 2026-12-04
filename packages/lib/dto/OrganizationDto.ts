@@ -75,6 +75,12 @@ export type OrganizationMemberListDto = z.infer<typeof OrganizationMemberListDto
 export type OrganizationTeamDto = z.infer<typeof OrganizationTeamDtoSchema>;
 export type OrganizationTeamListDto = z.infer<typeof OrganizationTeamListDtoSchema>;
 
+export const OrganizationPendingOwnerListDtoSchema = z.object({
+  items: z.array(OrganizationOwnerDtoSchema),
+});
+
+export type OrganizationPendingOwnerListDto = z.infer<typeof OrganizationPendingOwnerListDtoSchema>;
+
 export const RequestOrganizationDtoSchema = OrganizationListItemDtoSchema.pick({
   id: true,
   slug: true,

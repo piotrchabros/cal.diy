@@ -6,6 +6,7 @@ import type {
   MembershipUserRecord,
   OrganizationMemberRecord,
   OrganizationTeamRecord,
+  PendingOwnerRecord,
 } from "../repositories/interfaces/IOrganizationMembershipRepository";
 import { USERNAME_TAKEN_IN_ORGANIZATION } from "../services/OrganizationMembershipService";
 
@@ -184,6 +185,22 @@ export class InMemoryOrganizationMembershipRepository implements IOrganizationMe
       (membership) =>
         membership.teamId === organizationId && membership.role === "OWNER" && !membership.accepted
     ).length;
+  }
+
+  async findPendingOwners(organizationId: number): Promise<PendingOwnerRecord[]> {
+    const usersById = new Map(this.users.map((user) => [user.id, user]));
+    const records: { membershipId: number; record: PendingOwnerRecord }[] = [];
+    for (const membership of this.memberships) {
+      if (membership.teamId !== organizationId || membership.role !== "OWNER" || membership.accepted)
+        continue;
+      const user = usersById.get(membership.userId);
+      if (!user) continue;
+      records.push({
+        membershipId: this.membershipIds.get(membership) ?? 0,
+        record: { userId: user.id, name: user.name, email: user.email },
+      });
+    }
+    return records.sort((a, b) => a.membershipId - b.membershipId).map(({ record }) => record);
   }
 
   async findMember(params: {

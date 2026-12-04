@@ -34,6 +34,8 @@ export type OrganizationTeamRecord = {
   viewerIsMember: boolean;
 };
 
+export type PendingOwnerRecord = { userId: number; name: string | null; email: string };
+
 export interface IOrganizationMembershipRepository {
   findUserById(userId: number): Promise<MembershipUserRecord | null>;
   findUserByEmail(email: string): Promise<MembershipUserRecord | null>;
@@ -48,6 +50,7 @@ export interface IOrganizationMembershipRepository {
   }): Promise<{ role: OrganizationRoleDto; accepted: boolean } | null>;
   countOwners(organizationId: number): Promise<number>;
   countPendingOwners(organizationId: number): Promise<number>;
+  findPendingOwners(organizationId: number): Promise<PendingOwnerRecord[]>;
   updateRole(p: {
     organizationId: number;
     userId: number;

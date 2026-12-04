@@ -83,6 +83,41 @@ describe("TeamInviteService", () => {
     expect(teamRepository.createTeamInviteToken).toHaveBeenCalledTimes(1);
   });
 
+  it("renews a still-valid token when renewToken is set", async () => {
+    const teamRepository = makeTeamRepo({ token: "valid-token", expires: new Date(NOW.getTime() + DAY_MS) });
+    const sendInviteEmail = vi.fn().mockResolvedValue(undefined);
+    const service = new TeamInviteService({ teamRepository: teamRepository as never, sendInviteEmail });
+
+    await service.sendInvite({ ...inviteInput, renewToken: true });
+
+    expect(teamRepository.deleteTeamInviteTokens).toHaveBeenCalledWith({
+      teamId: 7,
+      email: "ada@example.com",
+    });
+    expect(teamRepository.createTeamInviteToken).toHaveBeenCalledTimes(1);
+    const created = teamRepository.createTeamInviteToken.mock.calls[0][0];
+    expect(created).toMatchObject({ teamId: 7, email: "ada@example.com" });
+    expect(created.token).not.toBe("valid-token");
+    expect(created.expires).toEqual(new Date(NOW.getTime() + 7 * DAY_MS));
+    expect(sendInviteEmail.mock.calls[0][0].joinLink).toBe(
+      `${WEBAPP_URL}/auth/team-invite?token=${created.token}`
+    );
+  });
+
+  it("reuses a still-valid token when renewToken is false", async () => {
+    const teamRepository = makeTeamRepo({ token: "valid-token", expires: new Date(NOW.getTime() + DAY_MS) });
+    const sendInviteEmail = vi.fn().mockResolvedValue(undefined);
+    const service = new TeamInviteService({ teamRepository: teamRepository as never, sendInviteEmail });
+
+    await service.sendInvite({ ...inviteInput, renewToken: false });
+
+    expect(teamRepository.deleteTeamInviteTokens).not.toHaveBeenCalled();
+    expect(teamRepository.createTeamInviteToken).not.toHaveBeenCalled();
+    expect(sendInviteEmail.mock.calls[0][0].joinLink).toBe(
+      `${WEBAPP_URL}/auth/team-invite?token=valid-token`
+    );
+  });
+
   it("forwards isOrganization to the email sender when set", async () => {
     const teamRepository = makeTeamRepo({ token: "valid-token", expires: new Date(NOW.getTime() + DAY_MS) });
     const sendInviteEmail = vi.fn().mockResolvedValue(undefined);

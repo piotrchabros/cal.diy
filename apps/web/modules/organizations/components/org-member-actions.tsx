@@ -30,7 +30,7 @@ const USERNAME_TAKEN = "username_taken_in_default_organization";
 type OrgMemberActionsProps = {
   member: Pick<
     OrganizationMemberDto,
-    "userId" | "name" | "email" | "username" | "bio" | "avatarUrl" | "role"
+    "userId" | "name" | "email" | "username" | "bio" | "avatarUrl" | "role" | "accepted"
   >;
   viewerRole: OrganizationRoleDto;
   viewerUserId: number;
@@ -52,6 +52,11 @@ export function OrgMemberActions({ member, viewerRole, viewerUserId }: OrgMember
       showToast(t("organization_role_updated"), "success");
       await utils.viewer.organization.listMembers.invalidate();
     },
+    onError,
+  });
+
+  const resendInvite = trpc.viewer.organization.resendInvite.useMutation({
+    onSuccess: () => showToast(t("invite_resent"), "success"),
     onError,
   });
 
@@ -99,6 +104,20 @@ export function OrgMemberActions({ member, viewerRole, viewerUserId }: OrgMember
           />
         </DropdownMenuTrigger>
         <DropdownMenuContent>
+          {!member.accepted && (
+            <DropdownMenuItem className="outline-none">
+              <DropdownItem
+                type="button"
+                StartIcon="mail"
+                disabled={resendInvite.isPending}
+                onClick={() => {
+                  resendInvite.mutate({ userId: member.userId });
+                  setDropdownOpen(false);
+                }}>
+                {t("resend_invite")}
+              </DropdownItem>
+            </DropdownMenuItem>
+          )}
           <DropdownMenuItem className="outline-none">
             <DropdownItem
               type="button"
