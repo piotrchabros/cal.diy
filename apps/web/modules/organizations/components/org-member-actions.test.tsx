@@ -9,9 +9,10 @@ type MutationOptions = { onSuccess: () => Promise<void>; onError: (error: { mess
 const mocks = vi.hoisted(() => ({
   updateRoleMutate: vi.fn(),
   removeMemberMutate: vi.fn(),
+  resendInviteMutate: vi.fn(),
   invalidate: vi.fn(),
   showToast: vi.fn(),
-  options: {} as Record<"updateRole" | "removeMember", MutationOptions>,
+  options: {} as Record<"updateRole" | "removeMember" | "resendInvite", MutationOptions>,
 }));
 
 vi.mock("@calcom/lib/hooks/useLocale", () => ({
@@ -35,6 +36,12 @@ vi.mock("@calcom/trpc/react", () => ({
           useMutation: (options: MutationOptions) => {
             mocks.options.removeMember = options;
             return { mutate: mocks.removeMemberMutate, isPending: false };
+          },
+        },
+        resendInvite: {
+          useMutation: (options: MutationOptions) => {
+            mocks.options.resendInvite = options;
+            return { mutate: mocks.resendInviteMutate, isPending: false };
           },
         },
       },
@@ -173,6 +180,38 @@ describe("OrgMemberActions", () => {
       expect(screen.queryByRole("dialog", { name: "edit-member:11" })).not.toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "edit" }));
       expect(screen.getByRole("dialog", { name: "edit-member:11" })).toBeInTheDocument();
+    });
+  });
+
+  describe("resend invite", () => {
+    it("is offered for a pending member", () => {
+      renderActions("ADMIN", { ...MEMBER, accepted: false });
+      expect(screen.getByRole("button", { name: "resend_invite" })).toBeInTheDocument();
+    });
+
+    it("is hidden for an accepted member", () => {
+      renderActions("OWNER");
+      expect(screen.queryByRole("button", { name: "resend_invite" })).not.toBeInTheDocument();
+    });
+
+    it("is hidden when the viewer cannot manage the pending member", () => {
+      renderActions("ADMIN", { ...MEMBER, role: "OWNER", accepted: false });
+      expect(screen.queryByRole("button", { name: "resend_invite" })).not.toBeInTheDocument();
+    });
+
+    it("resends the invite for the member, then toasts", async () => {
+      renderActions("OWNER", { ...MEMBER, accepted: false });
+      fireEvent.click(screen.getByRole("button", { name: "resend_invite" }));
+      expect(mocks.resendInviteMutate).toHaveBeenCalledWith({ userId: 11 });
+
+      await act(() => mocks.options.resendInvite.onSuccess());
+      expect(mocks.showToast).toHaveBeenCalledWith("invite_resent", "success");
+    });
+
+    it("toasts the translated server error", () => {
+      renderActions("OWNER", { ...MEMBER, accepted: false });
+      act(() => mocks.options.resendInvite.onError({ message: "organization_invitation_not_pending" }));
+      expect(mocks.showToast).toHaveBeenCalledWith("organization_invitation_not_pending", "error");
     });
   });
 

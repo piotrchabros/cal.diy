@@ -1,6 +1,8 @@
+import { checkRateLimitAndThrowError } from "@calcom/lib/checkRateLimitAndThrowError";
 import {
   OrganizationDtoSchema,
   OrganizationListResultDtoSchema,
+  OrganizationPendingOwnerListDtoSchema,
   OrganizationTeamListDtoSchema,
 } from "@calcom/lib/dto/OrganizationDto";
 import {
@@ -19,9 +21,12 @@ import {
   ZGetOrganizationInput,
   ZListOrganizationsInput,
   ZListOrganizationTeamsInput,
+  ZListPendingOwnersInput,
   ZMoveTeamInput,
   ZMoveUserInput,
   ZPreviewMoveTeamInput,
+  ZResendOwnerInviteInput,
+  ZResendOwnerInviteOutput,
   ZUpdateOrganizationInput,
 } from "./organizations.schema";
 
@@ -78,6 +83,24 @@ export const organizationsRouter = router({
       const { id, ...rest } = input;
       const service = await loadService();
       return service.demoteOwner(id, rest, ctx.user.id);
+    }),
+  listPendingOwners: organizationsProcedure
+    .input(ZListPendingOwnersInput)
+    .output(OrganizationPendingOwnerListDtoSchema)
+    .query(async ({ input }) => {
+      const service = await loadService();
+      return { items: await service.listPendingOwners(input.id) };
+    }),
+  resendOwnerInvite: organizationsProcedure
+    .input(ZResendOwnerInviteInput)
+    .output(ZResendOwnerInviteOutput)
+    .mutation(async ({ ctx, input }) => {
+      await checkRateLimitAndThrowError({
+        rateLimitingType: "core",
+        identifier: `orgInviteResend:${ctx.user.id}`,
+      });
+      const service = await loadService();
+      return service.resendOwnerInvite(input.id, { userId: input.userId }, ctx.user.id, ctx.user.name);
     }),
   delete: organizationsProcedure
     .input(ZDeleteOrganizationInput)

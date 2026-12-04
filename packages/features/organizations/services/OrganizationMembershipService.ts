@@ -6,6 +6,7 @@ import { FULL_NAME_LENGTH_MAX_LIMIT } from "@calcom/lib/constants";
 import type {
   OrganizationMemberDto,
   OrganizationMemberListDto,
+  OrganizationOwnerDto,
   OrganizationRoleDto,
   OrganizationTeamListDto,
 } from "@calcom/lib/dto/OrganizationDto";
@@ -338,6 +339,60 @@ export class OrganizationMembershipService {
     });
   }
 
+  async resendInvite({
+    organizationId,
+    actorUserId,
+    actorName,
+    userId,
+  }: {
+    organizationId: number;
+    actorUserId: number;
+    actorName: string;
+    userId: number;
+  }): Promise<{ resent: true }> {
+    const actorRole = await this.requireManagerRole(organizationId, actorUserId);
+    return this.resendPendingInvite({
+      organizationId,
+      userId,
+      actorUserId,
+      inviterName: actorName,
+      assertRole: (role) => {
+        if (role === "OWNER" && actorRole !== "OWNER") {
+          throw ErrorWithCode.Factory.Forbidden(ORGANIZATION_ERRORS.onlyOwnersCanManageOwnerRole);
+        }
+      },
+    });
+  }
+
+  // Instance admins aren't members of the org, so there is no actor role to check
+  async resendOwnerInvite({
+    organizationId,
+    userId,
+    actorUserId,
+    inviterName,
+  }: {
+    organizationId: number;
+    userId: number;
+    actorUserId: number;
+    inviterName: string;
+  }): Promise<{ resent: true }> {
+    return this.resendPendingInvite({
+      organizationId,
+      userId,
+      actorUserId,
+      inviterName,
+      assertRole: (role) => {
+        if (role !== "OWNER")
+          throw ErrorWithCode.Factory.PreconditionFailed(ORGANIZATION_ERRORS.memberNotOwner);
+      },
+    });
+  }
+
+  async listPendingOwners(organizationId: number): Promise<OrganizationOwnerDto[]> {
+    const owners = await this.deps.organizationMembershipRepository.findPendingOwners(organizationId);
+    return owners.map(({ userId, name, email }) => ({ userId, name, email }));
+  }
+
   // Additive: existing owners keep their role, the user just becomes one more owner
   async grantOwner({
     organizationId,
@@ -498,6 +553,57 @@ export class OrganizationMembershipService {
     });
 
     return { invited: true };
+  }
+
+  // A renewed token gives the resent link a full validity window, even when the old one had nearly expired
+  private async resendPendingInvite({
+    organizationId,
+    userId,
+    actorUserId,
+    inviterName,
+    assertRole,
+  }: {
+    organizationId: number;
+    userId: number;
+    actorUserId: number;
+    inviterName: string;
+    assertRole: (role: OrganizationRoleDto) => void;
+  }): Promise<{ resent: true }> {
+    const repository = this.deps.organizationMembershipRepository;
+    const organization = await this.deps.organizationRepository.findById(organizationId);
+    if (!organization) throw ErrorWithCode.Factory.NotFound(ORGANIZATION_ERRORS.notFound);
+
+    const membership = await repository.findMembership({ organizationId, userId });
+    if (!membership) throw ErrorWithCode.Factory.NotFound(ORGANIZATION_ERRORS.memberNotFound);
+    if (membership.accepted) throw ErrorWithCode.Factory.Conflict(ORGANIZATION_ERRORS.invitationNotPending);
+    assertRole(membership.role);
+
+    const user = await repository.findUserById(userId);
+    if (!user || user.organizationId !== organizationId) {
+      throw ErrorWithCode.Factory.NotFound(ORGANIZATION_ERRORS.memberNotFound);
+    }
+    const invitee = await this.deps.userRepository.findInviteeByEmail({ email: user.email });
+    if (!invitee) throw ErrorWithCode.Factory.NotFound(ORGANIZATION_ERRORS.memberNotFound);
+
+    await this.deps.teamInviteService.sendInvite({
+      teamId: organizationId,
+      teamName: organization.name,
+      email: user.email,
+      inviterName,
+      locale: invitee.locale ?? "en",
+      isExistingUser: invitee.hasPassword,
+      isOrganization: true,
+      renewToken: true,
+    });
+
+    log.info("organization.member.invite.resend", {
+      action: "organization.member.invite.resend",
+      actorUserId,
+      organizationId,
+      targetUserId: userId,
+    });
+
+    return { resent: true };
   }
 
   async getRole(userId: number, organizationId: number): Promise<OrganizationRoleDto | null> {

@@ -1097,6 +1097,74 @@ describe("OrganizationService", () => {
     });
   });
 
+  describe("listPendingOwners", () => {
+    it("delegates to the membership service", async () => {
+      const { id } = repository.seed({ name: "Acme", slug: "acme", domain: "acme.com" });
+      const pending = [{ userId: INVITED_ID, name: null, email: "invited@acme.com" }];
+      const spy = vi
+        .spyOn(OrganizationMembershipService.prototype, "listPendingOwners")
+        .mockResolvedValue(pending);
+
+      expect(await service.listPendingOwners(id)).toEqual(pending);
+      expect(spy).toHaveBeenCalledWith(id);
+      spy.mockRestore();
+    });
+
+    it("throws NotFound for an unknown organization", async () => {
+      await expectRejection(service.listPendingOwners(999), ErrorCode.NotFound, NOT_FOUND);
+    });
+  });
+
+  describe("resendOwnerInvite", () => {
+    function spyResend() {
+      return vi
+        .spyOn(OrganizationMembershipService.prototype, "resendOwnerInvite")
+        .mockResolvedValue({ resent: true });
+    }
+
+    it("delegates to the membership service with the actor's name", async () => {
+      const { id } = repository.seed({ name: "Acme", slug: "acme", domain: "acme.com" });
+      const spy = spyResend();
+
+      const result = await service.resendOwnerInvite(id, { userId: INVITED_ID }, ACTOR_ID, "  Admin  ");
+
+      expect(result).toEqual({ resent: true });
+      expect(spy).toHaveBeenCalledWith({
+        organizationId: id,
+        userId: INVITED_ID,
+        actorUserId: ACTOR_ID,
+        inviterName: "Admin",
+      });
+      spy.mockRestore();
+    });
+
+    it.each([
+      null,
+      undefined,
+      "   ",
+    ])("falls back to the organization name when actorName is %j", async (actorName) => {
+      const { id } = repository.seed({ name: "Acme", slug: "acme", domain: "acme.com" });
+      const spy = spyResend();
+
+      await service.resendOwnerInvite(id, { userId: INVITED_ID }, ACTOR_ID, actorName);
+
+      expect(spy).toHaveBeenCalledWith(expect.objectContaining({ inviterName: "Acme" }));
+      spy.mockRestore();
+    });
+
+    it("throws NotFound for an unknown organization", async () => {
+      const spy = spyResend();
+
+      await expectRejection(
+        service.resendOwnerInvite(999, { userId: INVITED_ID }, ACTOR_ID, "Admin"),
+        ErrorCode.NotFound,
+        NOT_FOUND
+      );
+      expect(spy).not.toHaveBeenCalled();
+      spy.mockRestore();
+    });
+  });
+
   describe("delete", () => {
     it("deletes an empty organization", async () => {
       const seeded = repository.seed({ name: "Acme", slug: "acme", domain: "acme.com" });

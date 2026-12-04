@@ -5229,6 +5229,8 @@
   "organization_must_keep_one_owner": "An organization must keep at least one owner",
   "organization_invalid_invite_email": "Enter a valid email address to invite",
   "organization_member_not_owner": "This person is not an owner of the organization",
+  "organization_invitation_not_pending": "This invitation has already been accepted",
+  "organization_pending_owner_invites": "Pending owner invitations",
   "organization_make_admin": "Make admin",
   "organization_make_member": "Make member",
   "organization_owner_demoted": "Owner removed",

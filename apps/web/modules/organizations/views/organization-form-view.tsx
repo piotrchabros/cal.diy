@@ -5,6 +5,7 @@ import { useDebounce } from "@calcom/lib/hooks/useDebounce";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import { trpc } from "@calcom/trpc/react";
 import { Alert } from "@calcom/ui/components/alert";
+import { Badge } from "@calcom/ui/components/badge";
 import { Button } from "@calcom/ui/components/button";
 import { ConfirmationDialogContent, Dialog } from "@calcom/ui/components/dialog";
 import { Form, Label, Select, TextField, ToggleGroup } from "@calcom/ui/components/form";
@@ -287,6 +288,7 @@ function EditOrganizationFormInner({ organization }: { organization: Organizatio
         </div>
       )}
       <OwnerList organization={organization} />
+      <PendingOwnerInvites organizationId={organization.id} />
       <Button type="submit" loading={mutation.isPending}>
         {t("save")}
       </Button>
@@ -333,6 +335,44 @@ function OwnerList({ organization }: { organization: OrganizationDto }) {
                   {t(role === "ADMIN" ? "organization_make_admin" : "organization_make_member")}
                 </Button>
               ))}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function PendingOwnerInvites({ organizationId }: { organizationId: number }) {
+  const { t } = useLocale();
+  const { data } = trpc.viewer.admin.organizations.listPendingOwners.useQuery({ id: organizationId });
+
+  const mutation = trpc.viewer.admin.organizations.resendOwnerInvite.useMutation({
+    onSuccess: () => {
+      showToast(t("invite_resent"), "success");
+    },
+    onError: (err) => {
+      showToast(t(err.message), "error");
+    },
+  });
+
+  if (!data || data.items.length === 0) return null;
+
+  return (
+    <div>
+      <Label>{t("organization_pending_owner_invites")}</Label>
+      <ul className="stack-y-1 text-default text-sm">
+        {data.items.map((owner) => (
+          <li key={owner.userId} className="flex items-center gap-2" data-testid="organization-pending-owner">
+            <span>{`${owner.name ?? owner.email} (${owner.email})`}</span>
+            <Badge variant="gray">{t("pending")}</Badge>
+            <Button
+              type="button"
+              color="secondary"
+              size="sm"
+              disabled={mutation.isPending}
+              onClick={() => mutation.mutate({ id: organizationId, userId: owner.userId })}>
+              {t("resend_invite")}
+            </Button>
           </li>
         ))}
       </ul>

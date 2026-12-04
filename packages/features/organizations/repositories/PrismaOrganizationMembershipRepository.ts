@@ -11,6 +11,7 @@ import type {
   MembershipUserRecord,
   OrganizationMemberRecord,
   OrganizationTeamRecord,
+  PendingOwnerRecord,
 } from "./interfaces/IOrganizationMembershipRepository";
 
 const toRoleDto: Record<MembershipRole, OrganizationRoleDto> = {
@@ -160,6 +161,15 @@ export class PrismaOrganizationMembershipRepository implements IOrganizationMemb
     return this.prismaClient.membership.count({
       where: { teamId: organizationId, role: MembershipRole.OWNER, accepted: false },
     });
+  }
+
+  async findPendingOwners(organizationId: number): Promise<PendingOwnerRecord[]> {
+    const memberships = await this.prismaClient.membership.findMany({
+      where: { teamId: organizationId, role: MembershipRole.OWNER, accepted: false },
+      orderBy: { id: "asc" },
+      select: { user: { select: { id: true, name: true, email: true } } },
+    });
+    return memberships.map(({ user }) => ({ userId: user.id, name: user.name, email: user.email }));
   }
 
   async updateRole({

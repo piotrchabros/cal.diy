@@ -6,6 +6,7 @@ import type {
   OrganizationDto,
   OrganizationListItemDto,
   OrganizationListResultDto,
+  OrganizationOwnerDto,
 } from "@calcom/lib/dto/OrganizationDto";
 import { ErrorWithCode } from "@calcom/lib/errors";
 import logger from "@calcom/lib/logger";
@@ -313,6 +314,26 @@ export class OrganizationService {
       actorUserId,
     });
     return this.get(id);
+  }
+
+  async listPendingOwners(id: number): Promise<OrganizationOwnerDto[]> {
+    await this.findByIdOrThrow(id);
+    return this.deps.organizationMembershipService.listPendingOwners(id);
+  }
+
+  async resendOwnerInvite(
+    id: number,
+    input: { userId: number },
+    actorUserId: number,
+    actorName?: string | null
+  ): Promise<{ resent: true }> {
+    const organization = await this.findByIdOrThrow(id);
+    return this.deps.organizationMembershipService.resendOwnerInvite({
+      organizationId: id,
+      userId: input.userId,
+      actorUserId,
+      inviterName: actorName?.trim() || organization.name,
+    });
   }
 
   async delete(id: number, actorUserId: number): Promise<{ id: number }> {

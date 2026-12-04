@@ -21,6 +21,7 @@ type TeamRow = {
   memberCount: number;
   viewerIsMember: boolean;
 };
+type PendingOwnerRow = { userId: number; name: string | null; email: string };
 type ListTeamsQuery = {
   data: { pages: { items: TeamRow[] }[] };
   isPending: boolean;
@@ -37,6 +38,10 @@ const mocks = vi.hoisted(() => ({
   demoteUseMutation: vi.fn<(options: MutationOptions) => Mutation>(),
   demoteMutate: vi.fn<(input: unknown) => void>(),
   getUseQuery: vi.fn<(input: { id: number }) => GetQuery>(),
+  listPendingOwnersUseQuery:
+    vi.fn<(input: { id: number }) => { data: { items: PendingOwnerRow[] } | undefined }>(),
+  resendOwnerInviteUseMutation: vi.fn<(options: MutationOptions) => Mutation>(),
+  resendOwnerInviteMutate: vi.fn<(input: unknown) => void>(),
   listPaginatedUseQuery:
     vi.fn<(input: unknown, options: unknown) => { data: { rows: OwnerRow[] }; isFetching: boolean }>(),
   listTeamsUseInfiniteQuery: vi.fn<(input: unknown, options: unknown) => ListTeamsQuery>(),
@@ -81,6 +86,8 @@ vi.mock("@calcom/trpc/react", () => ({
           create: { useMutation: mocks.createUseMutation },
           update: { useMutation: mocks.updateUseMutation },
           demoteOwner: { useMutation: mocks.demoteUseMutation },
+          listPendingOwners: { useQuery: mocks.listPendingOwnersUseQuery },
+          resendOwnerInvite: { useMutation: mocks.resendOwnerInviteUseMutation },
         },
       },
     },
@@ -125,6 +132,11 @@ function setupMocks(getQuery?: GetQuery): void {
   mocks.createUseMutation.mockReturnValue({ mutate: mocks.createMutate, isPending: false });
   mocks.updateUseMutation.mockReturnValue({ mutate: mocks.updateMutate, isPending: false });
   mocks.demoteUseMutation.mockReturnValue({ mutate: mocks.demoteMutate, isPending: false });
+  mocks.listPendingOwnersUseQuery.mockReturnValue({ data: { items: [] } });
+  mocks.resendOwnerInviteUseMutation.mockReturnValue({
+    mutate: mocks.resendOwnerInviteMutate,
+    isPending: false,
+  });
   mocks.listPaginatedUseQuery.mockReturnValue({ data: { rows: [OWNER] }, isFetching: false });
   mocks.listTeamsUseInfiniteQuery.mockReturnValue({
     data: {
@@ -464,6 +476,43 @@ describe("OrganizationFormView", () => {
         getOptions(mocks.demoteUseMutation).onError?.({ message: "organization_must_keep_one_owner" });
 
         expect(mocks.showToast).toHaveBeenCalledWith("An organization must keep at least one owner", "error");
+      });
+    });
+
+    describe("pending owner invites", () => {
+      it("lists pending owners and resends an invite", () => {
+        setupMocks({ data: buildOrg(), isPending: false, error: null });
+        mocks.listPendingOwnersUseQuery.mockReturnValue({
+          data: { items: [{ userId: 9, name: null, email: "new@acme.com" }] },
+        });
+        render(<OrganizationFormView organizationId={2} />);
+
+        expect(mocks.listPendingOwnersUseQuery).toHaveBeenCalledWith({ id: 2 });
+        expect(screen.getByText("organization_pending_owner_invites")).toBeInTheDocument();
+        const row = screen.getByTestId("organization-pending-owner");
+        expect(row).toHaveTextContent("new@acme.com (new@acme.com)");
+        expect(row).toHaveTextContent("pending");
+        fireEvent.click(within(row).getByRole("button", { name: "resend_invite" }));
+
+        expect(mocks.resendOwnerInviteMutate).toHaveBeenCalledWith({ id: 2, userId: 9 });
+      });
+
+      it("renders nothing when no owner invite is pending", () => {
+        renderEdit({ data: buildOrg(), isPending: false, error: null });
+
+        expect(screen.queryByText("organization_pending_owner_invites")).not.toBeInTheDocument();
+        expect(screen.queryByTestId("organization-pending-owner")).not.toBeInTheDocument();
+      });
+
+      it("toasts on resend success and the translated message on failure", () => {
+        renderEdit({ data: buildOrg(), isPending: false, error: null });
+
+        const { onSuccess, onError } = getOptions(mocks.resendOwnerInviteUseMutation);
+        onSuccess?.();
+        onError?.({ message: "organization_not_found" });
+
+        expect(mocks.showToast).toHaveBeenNthCalledWith(1, "invite_resent", "success");
+        expect(mocks.showToast).toHaveBeenNthCalledWith(2, "Organization not found", "error");
       });
     });
   });

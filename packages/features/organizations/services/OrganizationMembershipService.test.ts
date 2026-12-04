@@ -951,6 +951,232 @@ describe("OrganizationMembershipService", () => {
     });
   });
 
+  describe("resendInvite", () => {
+    const OWNER_ID = 1;
+    const ADMIN_ID = 2;
+    const MEMBER_ID = 3;
+    const INVITEE_ID = 5;
+
+    beforeEach(() => {
+      membershipRepository.seedMembership({ userId: OWNER_ID, teamId: ORG_ID, role: "OWNER" });
+      membershipRepository.seedMembership({ userId: ADMIN_ID, teamId: ORG_ID, role: "ADMIN" });
+      membershipRepository.seedMembership({ userId: MEMBER_ID, teamId: ORG_ID, role: "MEMBER" });
+    });
+
+    function seedPendingInvitee(role: OrganizationRoleDto = "MEMBER", organizationId = ORG_ID) {
+      membershipRepository.seedUser({ id: INVITEE_ID, email: "bob@acme.com", organizationId });
+      membershipRepository.seedMembership({ userId: INVITEE_ID, teamId: ORG_ID, role, accepted: false });
+      userRepository.findInviteeByEmail.mockResolvedValue({
+        id: INVITEE_ID,
+        email: "bob@acme.com",
+        name: "Bob",
+        locale: "de",
+        organizationId,
+        username: null,
+        hasPassword: true,
+      });
+    }
+
+    function resend(actorUserId: number, userId = INVITEE_ID) {
+      return service.resendInvite({ organizationId: ORG_ID, actorUserId, actorName: "Ada", userId });
+    }
+
+    it("resends the org invite with a renewed token and logs ids only", async () => {
+      seedPendingInvitee();
+
+      await expect(resend(ADMIN_ID)).resolves.toEqual({ resent: true });
+
+      expect(userRepository.findInviteeByEmail).toHaveBeenCalledWith({ email: "bob@acme.com" });
+      expect(sendInvite).toHaveBeenCalledWith({
+        teamId: ORG_ID,
+        teamName: "Acme",
+        email: "bob@acme.com",
+        inviterName: "Ada",
+        locale: "de",
+        isExistingUser: true,
+        isOrganization: true,
+        renewToken: true,
+      });
+      expect(mockLogInfo).toHaveBeenCalledWith("organization.member.invite.resend", {
+        action: "organization.member.invite.resend",
+        actorUserId: ADMIN_ID,
+        organizationId: ORG_ID,
+        targetUserId: INVITEE_ID,
+      });
+      expect(JSON.stringify(mockLogInfo.mock.calls)).not.toContain("acme.com");
+    });
+
+    it("falls back to English and a new-user invite for a passwordless invitee without a locale", async () => {
+      seedPendingInvitee();
+      userRepository.findInviteeByEmail.mockResolvedValue({
+        id: INVITEE_ID,
+        email: "bob@acme.com",
+        name: null,
+        locale: null,
+        organizationId: ORG_ID,
+        username: null,
+        hasPassword: false,
+      });
+
+      await resend(ADMIN_ID);
+
+      expect(sendInvite).toHaveBeenCalledWith(
+        expect.objectContaining({ locale: "en", isExistingUser: false, renewToken: true })
+      );
+    });
+
+    it("forbids a plain member", async () => {
+      seedPendingInvitee();
+
+      await expectRejection(
+        resend(MEMBER_ID),
+        ErrorCode.Forbidden,
+        "organization_only_managers_can_manage_members"
+      );
+      expect(sendInvite).not.toHaveBeenCalled();
+    });
+
+    it("forbids an admin from resending an owner invite", async () => {
+      seedPendingInvitee("OWNER");
+
+      await expectRejection(resend(ADMIN_ID), ErrorCode.Forbidden, FORBIDDEN_OWNER);
+      expect(sendInvite).not.toHaveBeenCalled();
+    });
+
+    it("lets an owner resend an owner invite", async () => {
+      seedPendingInvitee("OWNER");
+
+      await expect(resend(OWNER_ID)).resolves.toEqual({ resent: true });
+    });
+
+    it("rejects an accepted membership", async () => {
+      seedPendingInvitee();
+      membershipRepository.seedMembership({ userId: INVITEE_ID, teamId: ORG_ID, role: "MEMBER" });
+
+      await expectRejection(resend(ADMIN_ID), ErrorCode.Conflict, "organization_invitation_not_pending");
+      expect(sendInvite).not.toHaveBeenCalled();
+    });
+
+    it("rejects a user without a membership", async () => {
+      await expectRejection(resend(ADMIN_ID, 404), ErrorCode.NotFound, "organization_member_not_found");
+    });
+
+    it("rejects a pending invitee whose user belongs to another organization", async () => {
+      seedPendingInvitee("MEMBER", OTHER_ORG_ID);
+
+      await expectRejection(resend(ADMIN_ID), ErrorCode.NotFound, "organization_member_not_found");
+      expect(sendInvite).not.toHaveBeenCalled();
+    });
+
+    it("rejects a missing organization", async () => {
+      seedPendingInvitee();
+      vi.spyOn(organizationRepository, "findById").mockResolvedValue(null);
+
+      await expectRejection(resend(ADMIN_ID), ErrorCode.NotFound, "organization_not_found");
+    });
+  });
+
+  describe("resendOwnerInvite", () => {
+    const ACTOR_ID = 99;
+    const OWNER_ID = 1;
+
+    function seedPendingOwner(role: OrganizationRoleDto = "OWNER") {
+      membershipRepository.seedUser({ id: OWNER_ID, email: "owner@acme.com", organizationId: ORG_ID });
+      membershipRepository.seedMembership({ userId: OWNER_ID, teamId: ORG_ID, role, accepted: false });
+      userRepository.findInviteeByEmail.mockResolvedValue({
+        id: OWNER_ID,
+        email: "owner@acme.com",
+        name: null,
+        locale: "pl",
+        organizationId: ORG_ID,
+        username: null,
+        hasPassword: false,
+      });
+    }
+
+    function resend(organizationId = ORG_ID) {
+      return service.resendOwnerInvite({
+        organizationId,
+        userId: OWNER_ID,
+        actorUserId: ACTOR_ID,
+        inviterName: "Instance Admin",
+      });
+    }
+
+    it("resends a pending owner invite without any actor membership", async () => {
+      seedPendingOwner();
+
+      await expect(resend()).resolves.toEqual({ resent: true });
+
+      expect(sendInvite).toHaveBeenCalledWith({
+        teamId: ORG_ID,
+        teamName: "Acme",
+        email: "owner@acme.com",
+        inviterName: "Instance Admin",
+        locale: "pl",
+        isExistingUser: false,
+        isOrganization: true,
+        renewToken: true,
+      });
+      expect(mockLogInfo).toHaveBeenCalledWith("organization.member.invite.resend", {
+        action: "organization.member.invite.resend",
+        actorUserId: ACTOR_ID,
+        organizationId: ORG_ID,
+        targetUserId: OWNER_ID,
+      });
+    });
+
+    it("refuses a pending invite that is not for an owner", async () => {
+      seedPendingOwner("ADMIN");
+
+      await expectRejection(resend(), ErrorCode.PreconditionFailed, "organization_member_not_owner");
+      expect(sendInvite).not.toHaveBeenCalled();
+    });
+
+    it("rejects an accepted owner", async () => {
+      membershipRepository.seedUser({ id: OWNER_ID, organizationId: ORG_ID });
+      membershipRepository.seedMembership({ userId: OWNER_ID, teamId: ORG_ID, role: "OWNER" });
+
+      await expectRejection(resend(), ErrorCode.Conflict, "organization_invitation_not_pending");
+    });
+
+    it("rejects a user without a membership", async () => {
+      await expectRejection(resend(), ErrorCode.NotFound, "organization_member_not_found");
+    });
+
+    it("rejects an unknown organization", async () => {
+      await expectRejection(resend(404), ErrorCode.NotFound, "organization_not_found");
+    });
+  });
+
+  describe("listPendingOwners", () => {
+    it("returns only the pending owner invites of the organization", async () => {
+      membershipRepository.seedUser({ id: 1, name: "Ann", email: "ann@acme.com", organizationId: ORG_ID });
+      membershipRepository.seedUser({ id: 2, email: "bo@acme.com", organizationId: ORG_ID });
+      membershipRepository.seedUser({ id: 3, organizationId: ORG_ID });
+      membershipRepository.seedUser({ id: 4, organizationId: ORG_ID });
+      membershipRepository.seedMembership({ userId: 1, teamId: ORG_ID, role: "OWNER", accepted: false });
+      membershipRepository.seedMembership({ userId: 2, teamId: ORG_ID, role: "OWNER", accepted: false });
+      membershipRepository.seedMembership({ userId: 3, teamId: ORG_ID, role: "OWNER" });
+      membershipRepository.seedMembership({ userId: 4, teamId: ORG_ID, role: "ADMIN", accepted: false });
+      membershipRepository.seedMembership({
+        userId: 4,
+        teamId: OTHER_ORG_ID,
+        role: "OWNER",
+        accepted: false,
+      });
+
+      await expect(service.listPendingOwners(ORG_ID)).resolves.toEqual([
+        { userId: 1, name: "Ann", email: "ann@acme.com" },
+        { userId: 2, name: null, email: "bo@acme.com" },
+      ]);
+    });
+
+    it("returns an empty list when no owner invite is pending", async () => {
+      await expect(service.listPendingOwners(ORG_ID)).resolves.toEqual([]);
+    });
+  });
+
   describe("assertUserCanBeDeleted", () => {
     function seedMember(userId: number, role: OrganizationRoleDto, accepted = true) {
       membershipRepository.seedUser({ id: userId, organizationId: ORG_ID });

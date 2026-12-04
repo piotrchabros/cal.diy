@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   updateLogo: vi.fn(),
   listMembers: vi.fn(),
   inviteMember: vi.fn(),
+  resendInvite: vi.fn(),
   setRole: vi.fn(),
   updateMemberProfile: vi.fn(),
   removeMember: vi.fn(),
@@ -54,6 +55,7 @@ vi.mock("@calcom/features/organizations/di/OrganizationMembershipService.contain
   getOrganizationMembershipService: () => ({
     listMembers: mocks.listMembers,
     inviteMember: mocks.inviteMember,
+    resendInvite: mocks.resendInvite,
     setRole: mocks.setRole,
     updateMemberProfile: mocks.updateMemberProfile,
     removeMember: mocks.removeMember,
@@ -183,6 +185,7 @@ const serviceMocks = () => [
   mocks.updateLogo,
   mocks.listMembers,
   mocks.inviteMember,
+  mocks.resendInvite,
   mocks.setRole,
   mocks.updateMemberProfile,
   mocks.removeMember,
@@ -203,6 +206,7 @@ const callEveryProcedure = (caller: ReturnType<typeof createCaller>) => [
   caller.updateLogo({ logo: null }),
   caller.listMembers({}),
   caller.inviteMember({ email: "new@acme.example.com", role: "MEMBER" }),
+  caller.resendInvite({ userId: 11 }),
   caller.updateRole({ userId: 11, role: "ADMIN" }),
   caller.updateMemberProfile({ userId: 11, name: "Member" }),
   caller.removeMember({ userId: 11 }),
@@ -225,6 +229,7 @@ describe("viewer organization router", () => {
     mocks.getForMember.mockResolvedValue(currentOrganization);
     mocks.listMembers.mockResolvedValue({ items: [member], nextCursor: undefined });
     mocks.inviteMember.mockResolvedValue({ invited: true });
+    mocks.resendInvite.mockResolvedValue({ resent: true });
     mocks.updateName.mockResolvedValue({
       id: 5,
       name: "Acme Inc",
@@ -323,8 +328,11 @@ describe("viewer organization router", () => {
         code: "BAD_REQUEST",
       });
       await expect(caller.removeMember({ userId })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      await expect(caller.resendInvite({ userId })).rejects.toMatchObject({ code: "BAD_REQUEST" });
       expect(mocks.setRole).not.toHaveBeenCalled();
       expect(mocks.removeMember).not.toHaveBeenCalled();
+      expect(mocks.resendInvite).not.toHaveBeenCalled();
+      expect(mocks.checkRateLimitAndThrowError).not.toHaveBeenCalled();
     });
 
     it("rejects a whitespace-only newUsername", async () => {
@@ -521,6 +529,41 @@ describe("viewer organization router", () => {
       expect(mocks.inviteMember).toHaveBeenCalledWith(
         expect.objectContaining({ actorName: "alice@acme.example.com" })
       );
+    });
+
+    it("resends an invite for the session's organization, throttled per actor", async () => {
+      const caller = createCaller(ctx);
+
+      await expect(
+        caller.resendInvite({ userId: 11, organizationId: 99 } as Parameters<typeof caller.resendInvite>[0])
+      ).resolves.toEqual({ resent: true });
+      expect(mocks.checkRateLimitAndThrowError).toHaveBeenCalledWith({
+        rateLimitingType: "core",
+        identifier: "orgInviteResend:7",
+      });
+      expect(mocks.resendInvite).toHaveBeenCalledWith({
+        organizationId: 5,
+        actorUserId: 7,
+        actorName: "Alice",
+        userId: 11,
+      });
+    });
+
+    it("falls back to the actor's email when resending without a name", async () => {
+      mocks.getUserSession.mockResolvedValue(sessionFor({ name: null }));
+
+      await createCaller(ctx).resendInvite({ userId: 11 });
+
+      expect(mocks.resendInvite).toHaveBeenCalledWith(
+        expect.objectContaining({ actorName: "alice@acme.example.com" })
+      );
+    });
+
+    it("does not resend an invite when rate limited", async () => {
+      mocks.checkRateLimitAndThrowError.mockRejectedValue(new Error("Rate limit exceeded"));
+
+      await expect(createCaller(ctx).resendInvite({ userId: 11 })).rejects.toThrow("Rate limit exceeded");
+      expect(mocks.resendInvite).not.toHaveBeenCalled();
     });
 
     it("updates a role through setRole", async () => {
@@ -826,6 +869,16 @@ describe("viewer organization router", () => {
       await expect(
         createCaller(ctx).inviteMember({ email: "new@acme.example.com", role: "MEMBER" })
       ).rejects.toMatchObject({ code: "CONFLICT", message: "user_is_already_a_member" });
+    });
+
+    it.each([
+      ["Forbidden", "FORBIDDEN", "organization_only_owners_can_manage_owner_role"],
+      ["Conflict", "CONFLICT", "organization_invitation_not_pending"],
+      ["NotFound", "NOT_FOUND", "organization_member_not_found"],
+    ] as const)("maps ErrorWithCode %s from resendInvite to %s", async (factory, code, message) => {
+      mocks.resendInvite.mockRejectedValue(ErrorWithCode.Factory[factory](message));
+
+      await expect(createCaller(ctx).resendInvite({ userId: 11 })).rejects.toMatchObject({ code, message });
     });
 
     it("maps a Forbidden from updateMemberProfile", async () => {

@@ -37,6 +37,12 @@ export const ZDemoteOrganizationOwnerInput = z.object({
   role: z.enum(["ADMIN", "MEMBER"]),
 });
 
+export const ZListPendingOwnersInput = z.object({ id });
+
+export const ZResendOwnerInviteInput = z.object({ id, userId: id });
+
+export const ZResendOwnerInviteOutput = z.object({ resent: z.literal(true) });
+
 export const ZDeleteOrganizationInput = z.object({ id });
 
 export const ZDeleteOrganizationOutput = z.object({ id });
@@ -72,6 +78,8 @@ export type TGetOrganizationInput = z.infer<typeof ZGetOrganizationInput>;
 export type TOrganizationOwnerInput = z.infer<typeof ZOrganizationOwnerInput>;
 export type TCreateOrganizationInput = z.infer<typeof ZCreateOrganizationInput>;
 export type TUpdateOrganizationInput = z.infer<typeof ZUpdateOrganizationInput>;
+export type TListPendingOwnersInput = z.infer<typeof ZListPendingOwnersInput>;
+export type TResendOwnerInviteInput = z.infer<typeof ZResendOwnerInviteInput>;
 export type TDeleteOrganizationInput = z.infer<typeof ZDeleteOrganizationInput>;
 export type TDeleteOrganizationOutput = z.infer<typeof ZDeleteOrganizationOutput>;
 export type TMoveUserInput = z.infer<typeof ZMoveUserInput>;

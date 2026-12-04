@@ -69,6 +69,7 @@ export class TeamInviteService {
     locale,
     isExistingUser,
     isOrganization,
+    renewToken,
   }: {
     teamId: number;
     teamName: string;
@@ -77,8 +78,9 @@ export class TeamInviteService {
     locale: string;
     isExistingUser: boolean;
     isOrganization?: boolean;
+    renewToken?: boolean;
   }) {
-    const token = await this.ensureInviteToken({ teamId, email });
+    const token = await this.ensureInviteToken({ teamId, email, renew: !!renewToken });
     const organizationUrlService = this.deps.organizationUrlService ?? getOrganizationUrlService();
     const baseUrl = await organizationUrlService.getBaseUrlForTeam({ teamId });
     await this.deps.sendInviteEmail({
@@ -94,7 +96,20 @@ export class TeamInviteService {
     });
   }
 
-  private async ensureInviteToken({ teamId, email }: { teamId: number; email: string }) {
+  private async ensureInviteToken({
+    teamId,
+    email,
+    renew,
+  }: {
+    teamId: number;
+    email: string;
+    renew: boolean;
+  }) {
+    // A resend must restart the full validity window and invalidate links from earlier emails.
+    if (renew) {
+      await this.deps.teamRepository.deleteTeamInviteTokens({ teamId, email });
+      return this.createInviteToken({ teamId, email });
+    }
     const existing = await this.deps.teamRepository.findTeamInviteTokenByEmail({ teamId, email });
     if (existing && existing.expires > new Date()) {
       return existing.token;
@@ -102,6 +117,10 @@ export class TeamInviteService {
     if (existing) {
       await this.deps.teamRepository.deleteTeamInviteTokens({ teamId, email });
     }
+    return this.createInviteToken({ teamId, email });
+  }
+
+  private async createInviteToken({ teamId, email }: { teamId: number; email: string }) {
     const token = randomBytes(32).toString("hex");
     const expires = new Date(Date.now() + INVITE_TOKEN_TTL_MS);
     await this.deps.teamRepository.createTeamInviteToken({ teamId, email, token, expires });

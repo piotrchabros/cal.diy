@@ -4940,6 +4940,8 @@
   "organization_member_name_invalid": "Nazwa jest wymagana i może mieć maksymalnie 50 znaków.",
   "organization_member_avatar_invalid": "Wgraj obraz PNG lub JPEG.",
   "organization_member_not_found": "Nie znaleziono członka",
+  "organization_invitation_not_pending": "To zaproszenie zostało już przyjęte",
+  "organization_pending_owner_invites": "Oczekujące zaproszenia właścicieli",
   "invalid_username": "Nieprawidłowa nazwa użytkownika",
   "username_taken_in_organization": "Ta nazwa użytkownika jest już zajęta w tej organizacji",
   "allow_booker_to_select_hosts": "Pozwól rezerwującym wybrać uczestników",

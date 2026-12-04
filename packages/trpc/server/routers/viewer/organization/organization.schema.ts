@@ -19,6 +19,10 @@ export const ZInviteOrganizationMemberInput = z.object({
 
 export const ZInviteOrganizationMemberOutput = z.object({ invited: z.literal(true) });
 
+export const ZResendOrganizationInviteInput = z.object({ userId: id });
+
+export const ZResendOrganizationInviteOutput = z.object({ resent: z.literal(true) });
+
 export const ZUpdateOrganizationMemberRoleInput = z.object({ userId: id, role: OrganizationRoleDtoSchema });
 
 export const ZUpdateOrganizationMemberRoleOutput = ZUpdateOrganizationMemberRoleInput;
@@ -91,6 +95,7 @@ export type TListOrganizationMembersInput = z.infer<typeof ZListOrganizationMemb
 export type TListOrganizationTeamsInput = z.infer<typeof ZListOrganizationTeamsInput>;
 export type TInviteOrganizationMemberInput = z.infer<typeof ZInviteOrganizationMemberInput>;
 export type TInviteOrganizationMemberOutput = z.infer<typeof ZInviteOrganizationMemberOutput>;
+export type TResendOrganizationInviteInput = z.infer<typeof ZResendOrganizationInviteInput>;
 export type TUpdateOrganizationMemberRoleInput = z.infer<typeof ZUpdateOrganizationMemberRoleInput>;
 export type TUpdateOrganizationMemberRoleOutput = z.infer<typeof ZUpdateOrganizationMemberRoleOutput>;
 export type TUpdateOrganizationMemberProfileInput = z.infer<typeof ZUpdateOrganizationMemberProfileInput>;

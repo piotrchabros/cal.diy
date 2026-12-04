@@ -13,6 +13,9 @@ const mocks = vi.hoisted(() => ({
   update: vi.fn(),
   demoteOwner: vi.fn(),
   delete: vi.fn(),
+  listPendingOwners: vi.fn(),
+  resendOwnerInvite: vi.fn(),
+  checkRateLimitAndThrowError: vi.fn(),
   moveUser: vi.fn(),
   previewMoveTeam: vi.fn(),
   moveTeam: vi.fn(),
@@ -28,6 +31,10 @@ vi.mock("@calcom/prisma", () => {
   return { default: fake, prisma: fake, readonlyPrisma: fake, availabilityUserSelect: {}, userSelect: {} };
 });
 
+vi.mock("@calcom/lib/checkRateLimitAndThrowError", () => ({
+  checkRateLimitAndThrowError: mocks.checkRateLimitAndThrowError,
+}));
+
 vi.mock("@sentry/nextjs", () => ({ setUser: vi.fn() }));
 
 vi.mock("@calcom/features/organizations/di/OrganizationService.container", () => ({
@@ -38,6 +45,8 @@ vi.mock("@calcom/features/organizations/di/OrganizationService.container", () =>
     update: mocks.update,
     demoteOwner: mocks.demoteOwner,
     delete: mocks.delete,
+    listPendingOwners: mocks.listPendingOwners,
+    resendOwnerInvite: mocks.resendOwnerInvite,
   }),
 }));
 
@@ -71,6 +80,8 @@ const organization = {
   owners: [{ userId: 9, name: "Owner", email: "owner@acme.example.com" }],
 };
 
+const pendingOwner = { userId: 12, name: null, email: "pending@acme.example.com" };
+
 const validCreateInput = {
   name: "Acme",
   slug: "acme",
@@ -90,6 +101,8 @@ const serviceMocks = () => [
   mocks.update,
   mocks.demoteOwner,
   mocks.delete,
+  mocks.listPendingOwners,
+  mocks.resendOwnerInvite,
   mocks.moveUser,
   mocks.previewMoveTeam,
   mocks.moveTeam,
@@ -105,6 +118,8 @@ const callEveryProcedure = (caller: ReturnType<typeof createCaller>) => [
   caller.update({ id: 5, name: "Acme 2" }),
   caller.demoteOwner({ id: 5, userId: 9, role: "ADMIN" }),
   caller.delete({ id: 5 }),
+  caller.listPendingOwners({ id: 5 }),
+  caller.resendOwnerInvite({ id: 5, userId: 9 }),
   caller.moveUser({ userId: 9, toOrganizationId: 5 }),
   caller.previewMoveTeam({ teamId: 11, toOrganizationId: 5 }),
   caller.moveTeam(validMoveTeamInput),
@@ -122,6 +137,9 @@ describe("admin organizations router", () => {
     mocks.update.mockResolvedValue(organization);
     mocks.demoteOwner.mockResolvedValue(organization);
     mocks.delete.mockResolvedValue({ id: 5 });
+    mocks.listPendingOwners.mockResolvedValue([pendingOwner]);
+    mocks.resendOwnerInvite.mockResolvedValue({ resent: true });
+    mocks.checkRateLimitAndThrowError.mockResolvedValue(undefined);
     mocks.moveUser.mockResolvedValue({ userId: 9, organizationId: 5, username: "owner" });
     mocks.previewMoveTeam.mockResolvedValue({ membersOutsideTarget: [], slugTaken: false });
     mocks.moveTeam.mockResolvedValue({ teamId: 11, organizationId: 5, slug: "sales" });
@@ -365,6 +383,64 @@ describe("admin organizations router", () => {
     it("deletes with the id and the acting admin id", async () => {
       await expect(createCaller(ctx).delete({ id: 5 })).resolves.toEqual({ id: 5 });
       expect(mocks.delete).toHaveBeenCalledWith(5, 7);
+    });
+  });
+
+  describe("pending owner invites", () => {
+    it("lists pending owners for the organization", async () => {
+      await expect(createCaller(ctx).listPendingOwners({ id: 5 })).resolves.toEqual({
+        items: [pendingOwner],
+      });
+      expect(mocks.listPendingOwners).toHaveBeenCalledWith(5);
+    });
+
+    it("strips fields that are not part of the pending owner DTO", async () => {
+      mocks.listPendingOwners.mockResolvedValue([{ ...pendingOwner, password: "hash" }]);
+
+      const result = await createCaller(ctx).listPendingOwners({ id: 5 });
+
+      expect(result.items[0]).not.toHaveProperty("password");
+    });
+
+    it("resends an owner invite with the id, the user and the acting admin id and name", async () => {
+      await expect(createCaller(ctx).resendOwnerInvite({ id: 5, userId: 12 })).resolves.toEqual({
+        resent: true,
+      });
+      expect(mocks.resendOwnerInvite).toHaveBeenCalledWith(5, { userId: 12 }, 7, "Admin");
+    });
+
+    it("rate limits resends per acting admin", async () => {
+      await createCaller(ctx).resendOwnerInvite({ id: 5, userId: 12 });
+
+      expect(mocks.checkRateLimitAndThrowError).toHaveBeenCalledWith({
+        rateLimitingType: "core",
+        identifier: "orgInviteResend:7",
+      });
+    });
+
+    it("does not resend when the rate limit is exceeded", async () => {
+      mocks.checkRateLimitAndThrowError.mockRejectedValue(new Error("Rate limit exceeded"));
+
+      await expect(createCaller(ctx).resendOwnerInvite({ id: 5, userId: 12 })).rejects.toThrow();
+      expect(mocks.resendOwnerInvite).not.toHaveBeenCalled();
+    });
+
+    it.each([0, -1])("rejects resend userId %s", async (userId) => {
+      await expect(createCaller(ctx).resendOwnerInvite({ id: 5, userId })).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+      expect(mocks.resendOwnerInvite).not.toHaveBeenCalled();
+    });
+
+    it("maps a refused resend to its error code and message", async () => {
+      mocks.resendOwnerInvite.mockRejectedValue(
+        ErrorWithCode.Factory.PreconditionFailed("invite_already_accepted")
+      );
+
+      await expect(createCaller(ctx).resendOwnerInvite({ id: 5, userId: 12 })).rejects.toMatchObject({
+        code: "PRECONDITION_FAILED",
+        message: "invite_already_accepted",
+      });
     });
   });
 

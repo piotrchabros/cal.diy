@@ -515,6 +515,7 @@ export class TeamMembersService {
       inviterName: requesterName,
       locale: invitee.locale ?? "en",
       isExistingUser: invitee.hasPassword,
+      renewToken: true,
     });
     return { status: "resent" as const, email: normalizedEmail };
   }
