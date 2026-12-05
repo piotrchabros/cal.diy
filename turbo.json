@@ -382,6 +382,7 @@
     },
     "@calcom/trpc#build": {
       "dependsOn": ["@calcom/prisma#post-install"],
+      "cache": false,
       "outputs": ["./types"]
     },
     "@calcom/web#build": {
