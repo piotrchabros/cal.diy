@@ -12,6 +12,7 @@ type UserRow = {
   timeZone: string;
   role: string;
   locked: boolean;
+  avatarUrl: string | null;
   organization: { id: number; name: string } | null;
 };
 type ListQuery = {
@@ -126,6 +127,13 @@ vi.mock("@calcom/ui/components/table", async (importOriginal) => {
   };
 });
 
+// Radix Avatar only renders its img after the image loads, which never happens in jsdom.
+vi.mock("@calcom/ui/components/avatar", () => ({
+  Avatar: ({ imageSrc, alt }: { imageSrc?: string | null; alt: string }) => (
+    <img src={imageSrc ?? undefined} alt={alt} />
+  ),
+}));
+
 function buildUser(overrides: Partial<UserRow> = {}): UserRow {
   return {
     id: 1,
@@ -135,6 +143,7 @@ function buildUser(overrides: Partial<UserRow> = {}): UserRow {
     timeZone: "Europe/Warsaw",
     role: "USER",
     locked: false,
+    avatarUrl: null,
     organization: null,
     ...overrides,
   };
@@ -233,5 +242,23 @@ describe("UsersTable", () => {
       searchTerm: "",
       organizationId: 2,
     });
+  });
+
+  it("renders each user's stored avatar, or the default avatar when none is stored", () => {
+    renderTable(false, [
+      buildUser({ id: 1, username: "google", avatarUrl: "https://lh3.googleusercontent.com/a/abc" }),
+      buildUser({ id: 2, username: "uploaded", avatarUrl: "/api/avatar/abc.png?v=1" }),
+      buildUser({ id: 3, username: "noavatar", avatarUrl: null }),
+    ]);
+
+    const src = (username: string) => screen.getByAltText(`Avatar of ${username}`).getAttribute("src") ?? "";
+
+    expect(src("google")).toBe("https://lh3.googleusercontent.com/a/abc");
+    expect(src("uploaded")).toMatch(/^http/);
+    expect(src("uploaded").endsWith("/api/avatar/abc.png?v=1")).toBe(true);
+    expect(src("noavatar").endsWith("/avatar.svg")).toBe(true);
+    for (const img of screen.getAllByRole("img")) {
+      expect(img.getAttribute("src") ?? "").not.toContain("/avatar.png");
+    }
   });
 });
