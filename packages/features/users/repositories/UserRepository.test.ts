@@ -214,6 +214,25 @@ describe("listUsers", () => {
     expect(users.map((u) => u.locked).sort()).toEqual([false, true]);
   });
 
+  test("returns each user's avatarUrl", async () => {
+    const user = await new UserRepository(prismock).create({
+      username: "avatar-user",
+      email: "avatar@example.com",
+      organizationId: defaultOrganizationId,
+      creationSource: CreationSource.WEBAPP,
+      locked: false,
+    });
+    await prismock.user.update({ where: { id: user.id }, data: { avatarUrl: "/api/avatar/x.png" } });
+
+    const { users } = await new UserRepository(prismock).listUsers({
+      searchTerm: null,
+      cursor: null,
+      limit: 10,
+    });
+
+    expect(users).toContainEqual(expect.objectContaining({ avatarUrl: "/api/avatar/x.png" }));
+  });
+
   test("Should respect limit by returning limit + 1 rows for cursor calculation", async () => {
     for (let i = 0; i < 5; i++) {
       await new UserRepository(prismock).create({

@@ -1801,6 +1801,7 @@ export class UserRepository {
         locked: true,
         email: true,
         username: true,
+        avatarUrl: true,
         name: true,
         timeZone: true,
         role: true,
