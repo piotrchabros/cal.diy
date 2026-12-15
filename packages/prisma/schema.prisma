@@ -1486,21 +1486,25 @@ enum OAuthClientStatus {
 }
 
 model OAuthClient {
-  clientId        String            @id @unique
-  redirectUri     String
-  clientSecret    String?
-  clientType      OAuthClientType   @default(CONFIDENTIAL)
-  name            String
-  purpose         String?
-  logo            String?
-  websiteUrl      String?
-  rejectionReason String?
-  isTrusted       Boolean           @default(false)
-  accessCodes     AccessCode[]
-  status          OAuthClientStatus @default(APPROVED)
-  userId          Int?
-  user            User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
-  createdAt       DateTime          @default(now())
+  clientId                String            @id @unique
+  redirectUri             String
+  clientSecret            String?
+  clientType              OAuthClientType   @default(CONFIDENTIAL)
+  name                    String
+  purpose                 String?
+  logo                    String?
+  websiteUrl              String?
+  rejectionReason         String?
+  isTrusted               Boolean           @default(false)
+  // Redirect URIs accepted besides redirectUri; a client registered through RFC 7591 may send several
+  redirectUris            String[]          @default([])
+  // Registered by a client itself through RFC 7591 (e.g. an MCP client), not created by a user or admin
+  isDynamicallyRegistered Boolean           @default(false)
+  accessCodes             AccessCode[]
+  status                  OAuthClientStatus @default(APPROVED)
+  userId                  Int?
+  user                    User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+  createdAt               DateTime          @default(now())
 
   @@index([userId])
 }
@@ -1523,6 +1527,10 @@ model AccessCode {
 enum AccessScope {
   READ_BOOKING
   READ_PROFILE
+  WRITE_BOOKING
+  READ_NOTETAKER
+  WRITE_NOTETAKER
+  READ_RECORDING
 }
 
 view BookingTimeStatus {
