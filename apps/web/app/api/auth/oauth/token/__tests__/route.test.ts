@@ -1,13 +1,10 @@
 import prismaMock from "@calcom/testing/lib/__mocks__/prismaMock";
-
+import { generateSecret } from "@calcom/features/oauth/utils/generateSecret";
+import { verifyCodeChallenge } from "@calcom/lib/pkce";
 import jwt from "jsonwebtoken";
 // Import mocked dependencies after mocks are set up
 import { NextRequest } from "next/server";
-import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
-
-import { generateSecret } from "@calcom/features/oauth/utils/generateSecret";
-import { verifyCodeChallenge } from "@calcom/lib/pkce";
-
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../route";
 
 // Create mock NextResponse.json function using hoisted
@@ -147,6 +144,8 @@ describe("POST /api/auth/oauth/token", () => {
   describe("PUBLIC clients", () => {
     const mockPublicClient = {
       redirectUri: "https://app.example.com/callback",
+      redirectUris: [] as string[],
+      isDynamicallyRegistered: false,
       clientSecret: null,
       clientType: "PUBLIC" as const,
       status: "APPROVED" as const,
@@ -189,6 +188,7 @@ describe("POST /api/auth/oauth/token", () => {
         token_type: "bearer",
         refresh_token: "mock_jwt_token",
         expires_in: 1800,
+        scope: "",
       });
 
       expect(mockVerifyCodeChallenge).toHaveBeenCalledWith("test_verifier", "test_challenge", "S256");
@@ -278,6 +278,8 @@ describe("POST /api/auth/oauth/token", () => {
   describe("CONFIDENTIAL clients", () => {
     const mockConfidentialClient = {
       redirectUri: "https://app.example.com/callback",
+      redirectUris: [] as string[],
+      isDynamicallyRegistered: false,
       clientSecret: "hashed_secret",
       clientType: "CONFIDENTIAL" as const,
       status: "APPROVED" as const,
@@ -320,6 +322,7 @@ describe("POST /api/auth/oauth/token", () => {
         token_type: "bearer",
         refresh_token: "mock_jwt_token",
         expires_in: 1800,
+        scope: "",
       });
 
       expect(mockGenerateSecret).toHaveBeenCalledWith("plain_secret");
@@ -409,6 +412,7 @@ describe("POST /api/auth/oauth/token", () => {
         token_type: "bearer",
         refresh_token: "mock_jwt_token",
         expires_in: 1800,
+        scope: "",
       });
 
       expect(mockGenerateSecret).toHaveBeenCalledWith("plain_secret");
@@ -469,6 +473,17 @@ describe("POST /api/auth/oauth/token", () => {
       const data = await response.json();
 
       expect(response.status).toBe(400);
+      expect(data.error).toBe("unsupported_grant_type");
+    });
+
+    it("should reject a refresh_token grant without a refresh token", async () => {
+      const tokenRequest = createTokenRequest({ grant_type: "refresh_token", client_id: "test_client" });
+
+      const response = await POST(tokenRequest, { params: Promise.resolve({}) });
+      if (!response) throw new Error("Response is undefined");
+      const data = await response.json();
+
+      expect(response.status).toBe(400);
       expect(data.error).toBe("invalid_request");
     });
 
@@ -494,6 +509,8 @@ describe("POST /api/auth/oauth/token", () => {
     it("should reject mismatched redirect_uri", async () => {
       prismaMock.oAuthClient.findUnique.mockResolvedValue({
         redirectUri: "https://app.example.com/callback",
+        redirectUris: [] as string[],
+        isDynamicallyRegistered: false,
         clientSecret: null,
         clientType: "PUBLIC" as const,
         status: "APPROVED" as const,
@@ -518,6 +535,8 @@ describe("POST /api/auth/oauth/token", () => {
     it("should reject expired authorization code", async () => {
       prismaMock.oAuthClient.findUnique.mockResolvedValue({
         redirectUri: "https://app.example.com/callback",
+        redirectUris: [] as string[],
+        isDynamicallyRegistered: false,
         clientSecret: null,
         clientType: "PUBLIC" as const,
         status: "APPROVED" as const,

@@ -1,5 +1,4 @@
 import { randomBytes } from "node:crypto";
-
 import type { PrismaClient } from "@calcom/prisma";
 import type { OAuthClientStatus } from "@calcom/prisma/enums";
 
@@ -13,6 +12,8 @@ export class OAuthClientRepository {
       },
       select: {
         redirectUri: true,
+        redirectUris: true,
+        isDynamicallyRegistered: true,
         clientType: true,
         name: true,
         purpose: true,
@@ -34,6 +35,8 @@ export class OAuthClientRepository {
       select: {
         clientId: true,
         redirectUri: true,
+        redirectUris: true,
+        isDynamicallyRegistered: true,
         clientSecret: true,
         clientType: true,
         status: true,
@@ -159,8 +162,22 @@ export class OAuthClientRepository {
     enablePkce?: boolean;
     userId?: number;
     status: OAuthClientStatus;
+    redirectUris?: string[];
+    isDynamicallyRegistered?: boolean;
   }) {
-    const { name, purpose, redirectUri, clientSecret, logo, websiteUrl, enablePkce, userId, status } = data;
+    const {
+      name,
+      purpose,
+      redirectUri,
+      clientSecret,
+      logo,
+      websiteUrl,
+      enablePkce,
+      userId,
+      status,
+      redirectUris,
+      isDynamicallyRegistered,
+    } = data;
 
     const clientId = randomBytes(32).toString("hex");
 
@@ -175,6 +192,8 @@ export class OAuthClientRepository {
         websiteUrl,
         status,
         clientSecret,
+        redirectUris,
+        isDynamicallyRegistered,
         ...(userId && {
           user: {
             connect: { id: userId },
@@ -193,6 +212,7 @@ export class OAuthClientRepository {
       clientSecret: client.clientSecret,
       isPkceEnabled: enablePkce,
       status: client.status,
+      createdAt: client.createdAt,
     };
   }
 
