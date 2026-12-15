@@ -1,10 +1,6 @@
 "use client";
 
-/* eslint-disable react-hooks/exhaustive-deps */
-import { useSession } from "next-auth/react";
-import { useRouter } from "next/navigation";
-import { useState, useEffect } from "react";
-
+import { parseScopeParam } from "@calcom/features/oauth/lib/scopes";
 import { APP_NAME } from "@calcom/lib/constants";
 import { useCompatSearchParams } from "@calcom/lib/hooks/useCompatSearchParams";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
@@ -13,8 +9,13 @@ import useMeQuery from "@calcom/trpc/react/hooks/useMeQuery";
 import { Avatar } from "@calcom/ui/components/avatar";
 import { Button } from "@calcom/ui/components/button";
 import { Select } from "@calcom/ui/components/form";
-import { InfoIcon, PlusIcon } from "@coss/ui/icons";
 import { Tooltip } from "@calcom/ui/components/tooltip";
+import { InfoIcon, PlusIcon } from "@coss/ui/icons";
+import { useRouter } from "next/navigation";
+/* eslint-disable react-hooks/exhaustive-deps */
+import { useSession } from "next-auth/react";
+import { useEffect, useState } from "react";
+import { getOAuthPermissionKeys, getRedirectHost } from "./oauthPermissions";
 
 export function Authorize() {
   const { t } = useLocale();
@@ -38,7 +39,7 @@ export function Authorize() {
     value: string;
     label: string;
   } | null>();
-  const scopes = scope ? scope.toString().split(",") : [];
+  const scopes = parseScopeParam(scope);
 
   const {
     data: client,
@@ -141,6 +142,11 @@ export function Authorize() {
     );
   }
 
+  const permissionKeys = getOAuthPermissionKeys({
+    requestedScopes: scopes,
+    isDynamicallyRegistered: client.isDynamicallyRegistered,
+  });
+
   return (
     <div className="flex justify-center items-center min-h-screen">
       <div className="px-9 pt-2 pb-3 mt-2 max-w-xl rounded-md border bg-default border-subtle">
@@ -205,30 +211,29 @@ export function Authorize() {
             <span className="absolute left-0">&#10003;</span>{" "}
             {t("associate_with_cal_account", { clientName: client.name })}
           </li>
-          <li className="relative pl-5">
-            <span className="absolute left-0">&#10003;</span>
-            {t("see_personal_info")}
-          </li>
-          <li className="relative pl-5">
-            <span className="absolute left-0">&#10003;</span>
-            {t("see_primary_email_address")}
-          </li>
-          <li className="relative pl-5">
-            <span className="absolute left-0">&#10003;</span>
-          </li>
-          <li className="relative pl-5">
-            <span className="absolute left-0">&#10003;</span>
-            {t("access_event_type")}
-          </li>
-          <li className="relative pl-5">
-            <span className="absolute left-0">&#10003;</span>
-            {t("access_availability")}
-          </li>
-          <li className="relative pl-5">
-            <span className="absolute left-0">&#10003;</span>
-            {t("access_bookings")}
-          </li>
+          {permissionKeys.map((permissionKey) => (
+            <li key={permissionKey} className="relative pl-5">
+              <span className="absolute left-0">&#10003;</span>
+              {t(permissionKey)}
+            </li>
+          ))}
         </ul>
+        {client.isDynamicallyRegistered && (
+          <div
+            className="flex p-3 mt-6 rounded-md bg-attention text-attention"
+            data-testid="dynamic-client-notice">
+            <div>
+              <InfoIcon className="mr-1 mt-0.5 h-4 w-4" />
+            </div>
+            <div className="ml-1 text-sm">
+              {t("oauth_dynamic_client_notice", {
+                clientName: client.name,
+                appName: APP_NAME,
+                redirectHost: getRedirectHost(client.redirectUri),
+              })}
+            </div>
+          </div>
+        )}
         <div className="flex p-3 mt-8 mb-8 rounded-md bg-subtle">
           <div>
             <InfoIcon className="mr-1 mt-0.5 h-4 w-4" />
