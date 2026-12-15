@@ -1,7 +1,7 @@
-import jwt from "jsonwebtoken";
-
+import process from "node:process";
 import prisma from "@calcom/prisma";
 import type { OAuthTokenPayload } from "@calcom/types/oauth";
+import jwt from "jsonwebtoken";
 
 export default async function isAuthorized(token: string, requiredScopes: string[] = []) {
   let decodedToken: OAuthTokenPayload;
@@ -12,6 +12,8 @@ export default async function isAuthorized(token: string, requiredScopes: string
   }
 
   if (!decodedToken) return null;
+  // A token bound to an audience (RFC 8707), such as one issued for the MCP server, is only valid there.
+  if (decodedToken.aud) return null;
   const hasAllRequiredScopes = requiredScopes.every((scope) => decodedToken.scope.includes(scope));
 
   if (!hasAllRequiredScopes || decodedToken.token_type !== "Access Token") {

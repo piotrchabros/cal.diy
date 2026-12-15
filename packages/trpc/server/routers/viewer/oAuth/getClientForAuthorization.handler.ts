@@ -29,6 +29,7 @@ export const getClientForAuthorizationHandler = async ({ ctx, input }: GetClient
       name: oAuthClient.name,
       logo: oAuthClient.logo,
       isTrusted: oAuthClient.isTrusted,
+      isDynamicallyRegistered: oAuthClient.isDynamicallyRegistered,
     };
   } catch (error) {
     if (error instanceof ErrorWithCode) {

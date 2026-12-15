@@ -6,4 +6,5 @@ export type OAuthTokenPayload = {
   clientId: string;
   codeChallenge?: string | null;
   codeChallengeMethod?: string | null;
+  aud?: string | string[];
 };

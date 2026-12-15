@@ -1,5 +1,8 @@
 import { randomBytes } from "node:crypto";
 import process from "node:process";
+import { isAllowedDynamicClientRedirectUri } from "@calcom/features/oauth/lib/dynamicClientRedirectPolicy";
+import { getMcpResourceUrl, isMcpResource } from "@calcom/features/oauth/lib/mcpResource";
+import { resolveRequestedScopes } from "@calcom/features/oauth/lib/scopes";
 import type { AccessCodeRepository } from "@calcom/features/oauth/repositories/AccessCodeRepository";
 import type { OAuthClientRepository } from "@calcom/features/oauth/repositories/OAuthClientRepository";
 import { generateSecret } from "@calcom/features/oauth/utils/generateSecret";
@@ -17,6 +20,7 @@ export interface OAuth2Client {
   logo: string | null;
   isTrusted: boolean;
   clientType: OAuthClientType;
+  isDynamicallyRegistered: boolean;
 }
 
 export interface OAuth2Tokens {
@@ -24,6 +28,33 @@ export interface OAuth2Tokens {
   tokenType: string;
   refreshToken: string;
   expiresIn: number;
+  scope: string;
+}
+
+export interface DynamicClientRegistration {
+  clientId: string;
+  clientName: string;
+  redirectUris: string[];
+  clientIdIssuedAt: number;
+}
+
+export interface VerifiedAccessToken {
+  userId: number | null;
+  teamId: number | null;
+  scopes: AccessScope[];
+  clientId: string;
+}
+
+const DYNAMIC_CLIENT_DEFAULT_NAME = "MCP client";
+const DYNAMIC_CLIENT_NAME_MAX_LENGTH = 100;
+const DYNAMIC_CLIENT_MAX_REDIRECT_URIS = 5;
+
+interface DecodedAccessToken {
+  userId?: number | null;
+  teamId?: number | null;
+  scope: AccessScope[];
+  token_type: string;
+  clientId: string;
 }
 
 export interface AuthorizeResult {
@@ -45,6 +76,7 @@ interface DecodedRefreshToken {
   clientId: string;
   codeChallenge?: string | null;
   codeChallengeMethod?: string | null;
+  aud?: string | string[];
 }
 
 export class OAuthService {
@@ -75,6 +107,7 @@ export class OAuthService {
       logo: client.logo,
       isTrusted: client.isTrusted,
       clientType: client.clientType,
+      isDynamicallyRegistered: client.isDynamicallyRegistered,
     };
   }
 
@@ -89,19 +122,21 @@ export class OAuthService {
       throw new ErrorWithCode(ErrorCode.NotFound, "unauthorized_client", { reason: "client_not_found" });
     }
 
-    this.validateRedirectUri(client.redirectUri, redirectUri);
+    this.validateRedirectUri(client, redirectUri);
 
     // Allow PENDING clients if the logged-in user owns them (for developer testing).
     // REJECTED clients are always blocked regardless of ownership.
     this.ensureClientIsApprovedOrOwnedPending(client, userId);
 
+    // The validated URI the user came with: a dynamically registered client may have several.
     return {
       clientId: client.clientId,
-      redirectUri: client.redirectUri,
+      redirectUri,
       name: client.name,
       logo: client.logo,
       isTrusted: client.isTrusted,
       clientType: client.clientType,
+      isDynamicallyRegistered: client.isDynamicallyRegistered,
     };
   }
 
@@ -109,7 +144,7 @@ export class OAuthService {
     clientId: string,
     userId: number,
     redirectUri: string,
-    scopes: AccessScope[],
+    requestedScopes: string[],
     state?: string,
     _teamSlug?: string,
     codeChallenge?: string,
@@ -126,7 +161,19 @@ export class OAuthService {
     this.ensureClientIsApprovedOrOwnedPending(client, userId);
 
     // RFC 6749 4.1.2.1: Redirect URI mismatch on Auth step is 'invalid_request'
-    this.validateRedirectUri(client.redirectUri, redirectUri);
+    this.validateRedirectUri(client, redirectUri);
+
+    const scopeResolution = resolveRequestedScopes({
+      requested: requestedScopes,
+      isDynamicallyRegistered: client.isDynamicallyRegistered,
+    });
+    if (!scopeResolution.ok) {
+      throw new ErrorWithCode(ErrorCode.BadRequest, "invalid_scope", {
+        reason: "invalid_scope",
+        unknownScopes: scopeResolution.unknownScopes,
+      });
+    }
+    const scopes = scopeResolution.scopes;
 
     if (client.clientType === "PUBLIC") {
       if (!codeChallenge) {
@@ -206,10 +253,59 @@ export class OAuthService {
     });
   }
 
-  private validateRedirectUri(registeredUri: string, providedUri: string): void {
-    if (providedUri !== registeredUri) {
+  private isRegisteredRedirectUri(
+    client: { redirectUri: string; redirectUris: string[] },
+    providedUri: string
+  ): boolean {
+    return providedUri === client.redirectUri || client.redirectUris.includes(providedUri);
+  }
+
+  private validateRedirectUri(
+    client: { redirectUri: string; redirectUris: string[] },
+    providedUri: string
+  ): void {
+    if (!this.isRegisteredRedirectUri(client, providedUri)) {
       throw new ErrorWithCode(ErrorCode.BadRequest, "invalid_request", { reason: "redirect_uri_mismatch" });
     }
+  }
+
+  // RFC 7591 registration of a public client that must use PKCE. Approved at once, but never trusted,
+  // so the user always sees the consent screen.
+  async registerDynamicClient(input: {
+    clientName?: string | null;
+    redirectUris: string[];
+  }): Promise<DynamicClientRegistration> {
+    const redirectUris = Array.from(new Set(input.redirectUris));
+    if (redirectUris.length === 0 || redirectUris.length > DYNAMIC_CLIENT_MAX_REDIRECT_URIS) {
+      throw new ErrorWithCode(ErrorCode.BadRequest, "invalid_redirect_uri", {
+        reason: "invalid_redirect_uri",
+      });
+    }
+    if (!redirectUris.every(isAllowedDynamicClientRedirectUri)) {
+      throw new ErrorWithCode(ErrorCode.BadRequest, "invalid_redirect_uri", {
+        reason: "redirect_uri_not_allowed",
+      });
+    }
+
+    const clientName =
+      input.clientName?.trim().slice(0, DYNAMIC_CLIENT_NAME_MAX_LENGTH) || DYNAMIC_CLIENT_DEFAULT_NAME;
+
+    const client = await this.oAuthClientRepository.create({
+      name: clientName,
+      purpose: "Dynamically registered MCP client",
+      redirectUri: redirectUris[0],
+      redirectUris,
+      enablePkce: true,
+      status: OAuthClientStatus.APPROVED,
+      isDynamicallyRegistered: true,
+    });
+
+    return {
+      clientId: client.clientId,
+      clientName: client.name,
+      redirectUris,
+      clientIdIssuedAt: Math.floor(client.createdAt.getTime() / 1000),
+    };
   }
 
   buildRedirectUrl(baseUrl: string, params: Record<string, string | undefined>): string {
@@ -234,6 +330,7 @@ export class OAuthService {
   private mapErrorToOAuthError(error: unknown): OAuthError {
     const validOAuthErrors = [
       "invalid_request",
+      "invalid_target",
       "unauthorized_client",
       "access_denied",
       "unsupported_response_type",
@@ -282,7 +379,8 @@ export class OAuthService {
     code: string,
     clientSecret?: string,
     redirectUri?: string,
-    codeVerifier?: string
+    codeVerifier?: string,
+    resource?: string
   ): Promise<OAuth2Tokens> {
     const client = await this.oAuthClientRepository.findByClientIdWithSecret(clientId);
     if (!client) {
@@ -290,7 +388,7 @@ export class OAuthService {
     }
 
     // RFC 6749 5.2: Redirect URI mismatch during Token exchange is 'invalid_grant'
-    if (redirectUri && client.redirectUri !== redirectUri) {
+    if (redirectUri && !this.isRegisteredRedirectUri(client, redirectUri)) {
       throw new ErrorWithCode(ErrorCode.BadRequest, "invalid_grant", { reason: "redirect_uri_mismatch" });
     }
 
@@ -324,6 +422,7 @@ export class OAuthService {
       scopes: accessCode.scopes,
       codeChallenge: accessCode.codeChallenge,
       codeChallengeMethod: accessCode.codeChallengeMethod,
+      audience: this.resolveAudience({ client, resource }),
     });
 
     return tokens;
@@ -332,7 +431,8 @@ export class OAuthService {
   async refreshAccessToken(
     clientId: string,
     refreshToken: string,
-    clientSecret?: string
+    clientSecret?: string,
+    resource?: string
   ): Promise<OAuth2Tokens> {
     const client = await this.oAuthClientRepository.findByClientIdWithSecret(clientId);
 
@@ -364,6 +464,7 @@ export class OAuthService {
       userId: decodedToken.userId,
       teamId: decodedToken.teamId,
       scopes: decodedToken.scope,
+      audience: this.resolveAudience({ client, resource, previousAudience: decodedToken.aud }),
     });
 
     return tokens;
@@ -410,6 +511,48 @@ export class OAuthService {
     return null;
   }
 
+  // RFC 8707: the only resource Cal issues audience-bound tokens for is its MCP server. Tokens of a
+  // dynamically registered client are always bound to it, so they cannot be replayed elsewhere.
+  private resolveAudience(params: {
+    client: { isDynamicallyRegistered: boolean };
+    resource?: string;
+    previousAudience?: string | string[];
+  }): string | undefined {
+    if (params.resource !== undefined && !isMcpResource(params.resource)) {
+      throw new ErrorWithCode(ErrorCode.BadRequest, "invalid_target", { reason: "invalid_target" });
+    }
+    const mcpResourceUrl = getMcpResourceUrl();
+    const previousAudiences = [params.previousAudience ?? []].flat();
+    if (
+      params.resource !== undefined ||
+      params.client.isDynamicallyRegistered ||
+      previousAudiences.includes(mcpResourceUrl)
+    ) {
+      return mcpResourceUrl;
+    }
+    return undefined;
+  }
+
+  verifyAccessToken(token: string, options: { audience: string }): VerifiedAccessToken | null {
+    const secretKey = process.env.CALENDSO_ENCRYPTION_KEY;
+    if (!secretKey || !token) return null;
+
+    let decoded: DecodedAccessToken;
+    try {
+      decoded = jwt.verify(token, secretKey, { audience: options.audience }) as DecodedAccessToken;
+    } catch {
+      return null;
+    }
+    if (decoded.token_type !== "Access Token" || !Array.isArray(decoded.scope)) return null;
+
+    return {
+      userId: decoded.userId ?? null,
+      teamId: decoded.teamId ?? null,
+      scopes: decoded.scope,
+      clientId: decoded.clientId,
+    };
+  }
+
   private generateAuthorizationCodeString(): string {
     const randomBytesValue = randomBytes(40);
     return randomBytesValue.toString("base64").replace(/=/g, "").replace(/\+/g, "-").replace(/\//g, "_");
@@ -422,6 +565,7 @@ export class OAuthService {
     scopes: AccessScope[];
     codeChallenge?: string | null;
     codeChallengeMethod?: string | null;
+    audience?: string;
   }): OAuth2Tokens {
     const secretKey = process.env.CALENDSO_ENCRYPTION_KEY;
     if (!secretKey) {
@@ -452,12 +596,16 @@ export class OAuthService {
 
     const accessTokenExpiresIn = 1800; // 30 minutes
 
+    const audienceOption = input.audience ? { audience: input.audience } : {};
+
     const accessToken = jwt.sign(accessTokenPayload, secretKey, {
       expiresIn: accessTokenExpiresIn,
+      ...audienceOption,
     });
 
     const refreshToken = jwt.sign(refreshTokenPayload, secretKey, {
       expiresIn: 30 * 24 * 60 * 60, // 30 days
+      ...audienceOption,
     });
 
     return {
@@ -465,6 +613,7 @@ export class OAuthService {
       tokenType: "bearer",
       refreshToken,
       expiresIn: accessTokenExpiresIn,
+      scope: input.scopes.join(" "),
     };
   }
 
@@ -500,7 +649,11 @@ export type OAuthErrorReason =
   | "pkce_verification_failed"
   | "invalid_refresh_token"
   | "client_id_mismatch"
-  | "encryption_key_missing";
+  | "encryption_key_missing"
+  | "invalid_scope"
+  | "invalid_target"
+  | "invalid_redirect_uri"
+  | "redirect_uri_not_allowed";
 
 // Mapping of OAuth error reasons to descriptive messages, keeping previous messages for compatibility
 export const OAUTH_ERROR_REASONS: Record<OAuthErrorReason, string> = {
@@ -519,4 +672,8 @@ export const OAUTH_ERROR_REASONS: Record<OAuthErrorReason, string> = {
   invalid_refresh_token: "invalid_grant",
   client_id_mismatch: "invalid_grant",
   encryption_key_missing: "CALENDSO_ENCRYPTION_KEY is not set",
+  invalid_scope: "invalid_scope",
+  invalid_target: "invalid_target",
+  invalid_redirect_uri: "invalid_redirect_uri",
+  redirect_uri_not_allowed: "redirect_uri is not allowed for dynamically registered clients",
 };
