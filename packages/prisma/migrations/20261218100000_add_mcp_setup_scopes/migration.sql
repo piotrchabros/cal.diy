@@ -1,0 +1,5 @@
+-- AlterEnum
+ALTER TYPE "public"."AccessScope" ADD VALUE 'WRITE_EVENT_TYPE';
+ALTER TYPE "public"."AccessScope" ADD VALUE 'WRITE_AVAILABILITY';
+ALTER TYPE "public"."AccessScope" ADD VALUE 'READ_CALENDAR';
+ALTER TYPE "public"."AccessScope" ADD VALUE 'WRITE_CALENDAR';

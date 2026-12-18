@@ -8,6 +8,10 @@ const SCOPE_PERMISSION_KEYS: Record<AccessScope, string> = {
   READ_NOTETAKER: "oauth_scope_read_notetaker",
   WRITE_NOTETAKER: "oauth_scope_write_notetaker",
   READ_RECORDING: "oauth_scope_read_recording",
+  WRITE_EVENT_TYPE: "oauth_scope_write_event_type",
+  WRITE_AVAILABILITY: "oauth_scope_write_availability",
+  READ_CALENDAR: "oauth_scope_read_calendar",
+  WRITE_CALENDAR: "oauth_scope_write_calendar",
 };
 
 // What clients created in Cal have always shown, whatever scopes they request.

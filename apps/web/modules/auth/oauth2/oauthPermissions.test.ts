@@ -31,6 +31,10 @@ describe("getOAuthPermissionKeys", () => {
       "oauth_scope_read_notetaker",
       "oauth_scope_write_notetaker",
       "oauth_scope_read_recording",
+      "oauth_scope_write_event_type",
+      "oauth_scope_write_availability",
+      "oauth_scope_read_calendar",
+      "oauth_scope_write_calendar",
     ]);
   });
 
