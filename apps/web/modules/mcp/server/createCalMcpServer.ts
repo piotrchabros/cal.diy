@@ -1,6 +1,7 @@
 import { APP_NAME } from "@calcom/lib/constants";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpContext } from "../context/createMcpContext";
+import { registerOnboardingPrompt } from "../prompts/onboardingPrompt";
 import { registerAvailabilityTools } from "../tools/availabilityTools";
 import { registerBookingWriteTools } from "../tools/bookingWriteTools";
 import { registerCalendarConnectionTools } from "../tools/calendarConnectionTools";
@@ -8,8 +9,10 @@ import { registerCalendarTools } from "../tools/calendarTools";
 import { registerEventTypeTools } from "../tools/eventTypeTools";
 import { registerNotetakerSettingsTools } from "../tools/notetakerSettingsTools";
 import { registerNotetakerTools } from "../tools/notetakerTools";
+import { registerSetupStatusTool } from "../tools/setupStatusTool";
 
-const SERVER_INSTRUCTIONS = `Tools for the user's ${APP_NAME} account: their bookings, event types and availability, and the notes of meetings the notetaker recorded (summaries, transcripts and videos).
+const SERVER_INSTRUCTIONS = `Tools for the user's ${APP_NAME} account: their bookings, event types, availability schedules and connected calendars, the notetaker's settings, and the notes of meetings it recorded (summaries, transcripts and videos).
+To set up an account step by step, follow the onboarding prompt; get_setup_status shows what is already set up.
 To find a meeting's notes, use list_recorded_meetings or list_bookings, then pass the booking uid to get_meeting_notes, get_transcript or get_recording_video_url.
 Creating, moving and cancelling bookings emails other people: confirm the details with the user first.
 Times are ISO 8601; when the user gives a local time, read their time zone with whoami first.
@@ -28,6 +31,8 @@ export function createCalMcpServer(context: McpContext): McpServer {
   registerCalendarConnectionTools(server, context);
   registerNotetakerTools(server, context);
   registerNotetakerSettingsTools(server, context);
+  registerSetupStatusTool(server, context);
+  registerOnboardingPrompt(server, context);
 
   return server;
 }
