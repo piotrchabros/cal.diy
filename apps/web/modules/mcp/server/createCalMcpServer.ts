@@ -6,6 +6,7 @@ import { registerBookingWriteTools } from "../tools/bookingWriteTools";
 import { registerCalendarConnectionTools } from "../tools/calendarConnectionTools";
 import { registerCalendarTools } from "../tools/calendarTools";
 import { registerEventTypeTools } from "../tools/eventTypeTools";
+import { registerNotetakerSettingsTools } from "../tools/notetakerSettingsTools";
 import { registerNotetakerTools } from "../tools/notetakerTools";
 
 const SERVER_INSTRUCTIONS = `Tools for the user's ${APP_NAME} account: their bookings, event types and availability, and the notes of meetings the notetaker recorded (summaries, transcripts and videos).
@@ -26,6 +27,7 @@ export function createCalMcpServer(context: McpContext): McpServer {
   registerAvailabilityTools(server, context);
   registerCalendarConnectionTools(server, context);
   registerNotetakerTools(server, context);
+  registerNotetakerSettingsTools(server, context);
 
   return server;
 }
