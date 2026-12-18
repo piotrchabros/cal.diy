@@ -11,6 +11,10 @@ export const MCP_DEFAULT_SCOPES: readonly AccessScope[] = [
   AccessScope.READ_NOTETAKER,
   AccessScope.WRITE_NOTETAKER,
   AccessScope.READ_RECORDING,
+  AccessScope.WRITE_EVENT_TYPE,
+  AccessScope.WRITE_AVAILABILITY,
+  AccessScope.READ_CALENDAR,
+  AccessScope.WRITE_CALENDAR,
 ];
 
 // RFC 6749 separates scopes with spaces; Cal's own clients have always sent them comma separated.
