@@ -1,6 +1,7 @@
 import { APP_NAME } from "@calcom/lib/constants";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpContext } from "../context/createMcpContext";
+import { registerAvailabilityTools } from "../tools/availabilityTools";
 import { registerBookingWriteTools } from "../tools/bookingWriteTools";
 import { registerCalendarTools } from "../tools/calendarTools";
 import { registerEventTypeTools } from "../tools/eventTypeTools";
@@ -21,6 +22,7 @@ export function createCalMcpServer(context: McpContext): McpServer {
   registerCalendarTools(server, context);
   registerBookingWriteTools(server, context);
   registerEventTypeTools(server, context);
+  registerAvailabilityTools(server, context);
   registerNotetakerTools(server, context);
 
   return server;
