@@ -4,6 +4,7 @@ import { AccessScope } from "@calcom/prisma/enums";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { McpCaller, McpContext } from "../context/createMcpContext";
+import { readStoredAvailability } from "./availabilityFormat";
 import { registerScopedTool } from "./registerScopedTool";
 
 const BOOKING_STATUSES = ["upcoming", "recurring", "past", "cancelled", "unconfirmed"] as const;
@@ -48,11 +49,6 @@ function toBookingDetails(booking: BookingListItem) {
     paid: booking.paid,
     createdAt: booking.createdAt,
   };
-}
-
-// Schedule times are stored as times of day on 1970-01-01 UTC.
-function toTimeOfDay(value: Date): string {
-  return value.toISOString().slice(11, 16);
 }
 
 export async function findBookingByUid(caller: McpCaller, bookingUid: string): Promise<BookingListItem> {
@@ -232,7 +228,7 @@ export function registerCalendarTools(server: McpServer, context: McpContext): v
       name: "list_availability_schedules",
       title: "List availability schedules",
       description:
-        "Lists the user's availability schedules: working hours per weekday (0 is Sunday), date overrides and the time zone of each.",
+        "Lists the user's availability schedules: weekly hours (weekday 0 is Sunday), date overrides (an empty ranges list is a day off) and the time zone of each.",
       scope: AccessScope.READ_BOOKING,
       inputSchema: {},
       annotations: { readOnlyHint: true },
@@ -244,12 +240,7 @@ export function registerCalendarTools(server: McpServer, context: McpContext): v
         name: schedule.name,
         timeZone: schedule.timeZone,
         isDefault: schedule.isDefault,
-        availability: schedule.availability.map((slot) => ({
-          days: slot.days,
-          date: slot.date ? slot.date.toISOString().slice(0, 10) : null,
-          startTime: toTimeOfDay(slot.startTime),
-          endTime: toTimeOfDay(slot.endTime),
-        })),
+        ...readStoredAvailability(schedule.availability),
       }));
     }
   );

@@ -200,7 +200,7 @@ describe("calendar MCP tools", () => {
     ]);
   });
 
-  it("list_availability_schedules gives times of day", async () => {
+  it("list_availability_schedules gives weekly hours and date overrides as times of day", async () => {
     const list = vi.fn().mockResolvedValue({
       schedules: [
         {
@@ -214,6 +214,12 @@ describe("calendar MCP tools", () => {
               date: null,
               startTime: new Date("1970-01-01T09:00:00Z"),
               endTime: new Date("1970-01-01T17:00:00Z"),
+            },
+            {
+              days: [],
+              date: new Date("2026-12-24T00:00:00Z"),
+              startTime: new Date("1970-01-01T00:00:00Z"),
+              endTime: new Date("1970-01-01T00:00:00Z"),
             },
           ],
         },
@@ -229,7 +235,8 @@ describe("calendar MCP tools", () => {
         name: "Working hours",
         timeZone: "Europe/Warsaw",
         isDefault: true,
-        availability: [{ days: [1, 2, 3, 4, 5], date: null, startTime: "09:00", endTime: "17:00" }],
+        weeklyHours: [{ days: [1, 2, 3, 4, 5], startTime: "09:00", endTime: "17:00" }],
+        dateOverrides: [{ date: "2026-12-24", ranges: [] }],
       },
     ]);
   });
