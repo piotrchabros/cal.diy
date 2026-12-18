@@ -97,9 +97,11 @@ describe("notetaker MCP tools", () => {
     expect(tools.map((tool) => tool.name).sort()).toEqual([
       "export_meeting_notes",
       "get_meeting_notes",
+      "get_notetaker_event_type_default",
       "get_recording_video_url",
       "get_transcript",
       "list_meetings_shared_with_me",
+      "list_notetaker_calendar_auto_join",
       "list_recorded_meetings",
     ]);
   });
