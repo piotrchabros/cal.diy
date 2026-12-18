@@ -3,6 +3,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { McpContext } from "../context/createMcpContext";
 import { registerAvailabilityTools } from "../tools/availabilityTools";
 import { registerBookingWriteTools } from "../tools/bookingWriteTools";
+import { registerCalendarConnectionTools } from "../tools/calendarConnectionTools";
 import { registerCalendarTools } from "../tools/calendarTools";
 import { registerEventTypeTools } from "../tools/eventTypeTools";
 import { registerNotetakerTools } from "../tools/notetakerTools";
@@ -23,6 +24,7 @@ export function createCalMcpServer(context: McpContext): McpServer {
   registerBookingWriteTools(server, context);
   registerEventTypeTools(server, context);
   registerAvailabilityTools(server, context);
+  registerCalendarConnectionTools(server, context);
   registerNotetakerTools(server, context);
 
   return server;
