@@ -273,6 +273,8 @@ export interface IBookingNotetakerRepository {
   }): Promise<boolean>;
   /** Whether the event type's owner or team belongs to one of the organizations. */
   isEventTypeInOrganizations(params: { eventTypeId: number; organizationIds: number[] }): Promise<boolean>;
+  /** The organization of the booking's host, also when the booking itself has none (personal event types). */
+  findHostOrganizationId(bookingId: number): Promise<number | null>;
   /** Counts the user's ad-hoc bookings (metadata notetakerAdHoc = "true") created at or after `since`. */
   countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number>;
   /**

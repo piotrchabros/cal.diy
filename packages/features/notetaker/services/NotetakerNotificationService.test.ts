@@ -2631,6 +2631,65 @@ describe("NotetakerNotificationService", () => {
       });
     });
 
+    describe("attendee email sender on a personal event type", () => {
+      const OPTED_IN_ID = 3;
+
+      function createService(attendeeEmailHostSenderOrganizationIds: number[]): NotetakerNotificationService {
+        return new NotetakerNotificationService({
+          ...service["deps"],
+          config: { ...service["deps"].config, attendeeEmailHostSenderOrganizationIds },
+        });
+      }
+
+      beforeEach(async () => {
+        await seedChoice();
+        await seedReadySession();
+        await repositories.bookingNotetakerRepository.createSharingGrant({
+          bookingId: BOOKING_ID,
+          grantedByUserId: null,
+        });
+        setAttendees([{ email: ANN, name: "Ann", locale: "en", timeZone: "UTC" }]);
+      });
+
+      async function sentOrganizationIds(optedInIds: number[]): Promise<(number | null | undefined)[]> {
+        const configured = createService(optedInIds);
+        await configured.send({ kind: "ATTENDEE_NOTICE", bookingId: BOOKING_ID, sessionId: null });
+        await configured.send({ kind: "SHARED_WITH_ATTENDEES", bookingId: BOOKING_ID, sessionId: null });
+        return [noticeMock.mock.calls[0][0].organizationId, sharedMock.mock.calls[0][0].organizationId];
+      }
+
+      it("uses the host's organization when it opted in", async () => {
+        repositories.store.userOrganizationIds.set(ORGANIZER_ID, OPTED_IN_ID);
+
+        expect(await sentOrganizationIds([OPTED_IN_ID])).toEqual([OPTED_IN_ID, OPTED_IN_ID]);
+      });
+
+      it.each([
+        ["another organization", 2],
+        ["no organization", null],
+      ])("keeps the default sender for a host in %s", async (_label, organizationId) => {
+        if (organizationId !== null) repositories.store.userOrganizationIds.set(ORGANIZER_ID, organizationId);
+
+        expect(await sentOrganizationIds([OPTED_IN_ID])).toEqual([null, null]);
+      });
+
+      it("keeps the default sender and looks nothing up when no organization opted in", async () => {
+        repositories.store.userOrganizationIds.set(ORGANIZER_ID, OPTED_IN_ID);
+        const lookup = vi.spyOn(repositories.bookingNotetakerRepository, "findHostOrganizationId");
+
+        expect(await sentOrganizationIds([])).toEqual([null, null]);
+        expect(lookup).not.toHaveBeenCalled();
+      });
+
+      it("keeps the organization of a team booking", async () => {
+        repositories.store.userOrganizationIds.set(ORGANIZER_ID, OPTED_IN_ID);
+        repositories.store.addBooking(buildBooking({ organizationId: ORGANIZATION_ID }));
+        await seedChoice();
+
+        expect(await sentOrganizationIds([OPTED_IN_ID])).toEqual([ORGANIZATION_ID, ORGANIZATION_ID]);
+      });
+    });
+
     describe("for a booking outside an organization team", () => {
       it("uses the organizer's organization", async () => {
         organizationUrlService.getBaseUrlForUser.mockImplementation(async () => ORG_URL);

@@ -750,6 +750,14 @@ export class PrismaBookingNotetakerRepository implements IBookingNotetakerReposi
     return eventType !== null;
   }
 
+  async findHostOrganizationId(bookingId: number): Promise<number | null> {
+    const booking = await this.prismaClient.booking.findUnique({
+      where: { id: bookingId },
+      select: { user: { select: { organizationId: true } } },
+    });
+    return booking?.user?.organizationId ?? null;
+  }
+
   async countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number> {
     return await this.prismaClient.booking.count({
       where: { userId: params.userId, createdAt: { gte: params.since }, metadata: adHocFilter },

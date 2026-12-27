@@ -658,6 +658,11 @@ export class InMemoryBookingNotetakerRepository implements IBookingNotetakerRepo
     );
   }
 
+  async findHostOrganizationId(bookingId: number): Promise<number | null> {
+    const userId = this.store.bookings.get(bookingId)?.userId ?? null;
+    return userId === null ? null : (this.store.userOrganizationIds.get(userId) ?? null);
+  }
+
   async countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number> {
     return Array.from(this.store.bookings.values()).filter(
       (booking) =>

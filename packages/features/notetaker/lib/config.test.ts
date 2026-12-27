@@ -886,6 +886,7 @@ describe("getNotetakerConfig recall recording", () => {
     ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "0"],
     ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7,,8"],
     ["NOTETAKER_RECALL_AUDIO_ONLY_ORGANIZATION_IDS", "3,abc"],
+    ["NOTETAKER_ATTENDEE_EMAIL_HOST_SENDER_ORGANIZATION_IDS", "3,abc"],
   ])("rejects %s=%s", (name, value) => {
     expectConfigError({ [name]: value }, name);
   });
@@ -916,5 +917,13 @@ describe("getNotetakerConfig recall recording", () => {
     expect(getNotetakerRecordedMedia({ botProvider: "RECALL" }, true)).toBe("AUDIO_AND_VIDEO");
     expect(getNotetakerRecordedMedia({ botProvider: "RECALL" }, false)).toBe("AUDIO");
     expect(getNotetakerRecordedMedia({ botProvider: "SELF_HOSTED" }, true)).toBe("NONE");
+  });
+
+  it("reads the organizations whose attendee emails use the host's sender", () => {
+    expect(getNotetakerConfig(env()).attendeeEmailHostSenderOrganizationIds).toEqual([]);
+    expect(
+      getNotetakerConfig(env({ NOTETAKER_ATTENDEE_EMAIL_HOST_SENDER_ORGANIZATION_IDS: "3, 5" }))
+        .attendeeEmailHostSenderOrganizationIds
+    ).toEqual([3, 5]);
   });
 });

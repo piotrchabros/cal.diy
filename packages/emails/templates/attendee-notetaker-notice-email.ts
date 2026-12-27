@@ -34,6 +34,11 @@ export default class AttendeeNotetakerNoticeEmail extends BaseEmail {
     return this.input.organizationId ? { organizationId: this.input.organizationId } : null;
   }
 
+  // The guest is recorded as notified after the send, which must not happen when nothing was delivered.
+  protected mustBeDelivered(): boolean {
+    return true;
+  }
+
   private getBookingDate(): string {
     const { locale, timeZone, bookingStartTime } = this.input;
     return new Intl.DateTimeFormat(locale, { dateStyle: "full", timeStyle: "short", timeZone }).format(

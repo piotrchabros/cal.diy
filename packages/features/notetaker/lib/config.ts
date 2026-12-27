@@ -72,6 +72,8 @@ type NotetakerConfig = {
   botName: string | null;
   // true unless explicitly disabled: the "waiting to be let in" email still fires
   admitPromptEmailsEnabled: boolean;
+  // Organizations whose members' personal bookings send attendee emails through the host's organization sender
+  attendeeEmailHostSenderOrganizationIds: number[];
   // null means neither RECALL_API_KEY nor RECALL_WEBHOOK_VERIFICATION_SECRET is set
   recall: NotetakerRecallConfig | null;
   recallRecording: NotetakerRecallRecordingPolicy;
@@ -299,6 +301,7 @@ const configObjectSchema = z.object({
     .transform((value) => value === undefined || value === "1" || value === "true"),
   NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS: idListSchema,
   NOTETAKER_RECALL_AUDIO_ONLY_ORGANIZATION_IDS: idListSchema,
+  NOTETAKER_ATTENDEE_EMAIL_HOST_SENDER_ORGANIZATION_IDS: idListSchema,
   NOTETAKER_AGENT_ENABLED: z
     .enum(["0", "1", "false", "true", ""])
     .optional()
@@ -414,6 +417,7 @@ function getNotetakerConfig(env: NodeJS.ProcessEnv = process.env): NotetakerConf
     googleAccountEmail: parsed.NOTETAKER_GOOGLE_ACCOUNT_EMAIL,
     botName: parsed.NOTETAKER_BOT_NAME,
     admitPromptEmailsEnabled: parsed.NOTETAKER_ADMIT_PROMPT_EMAILS_ENABLED,
+    attendeeEmailHostSenderOrganizationIds: parsed.NOTETAKER_ATTENDEE_EMAIL_HOST_SENDER_ORGANIZATION_IDS,
     recall:
       parsed.RECALL_API_KEY !== undefined && parsed.RECALL_WEBHOOK_VERIFICATION_SECRET !== undefined
         ? {

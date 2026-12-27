@@ -65,7 +65,11 @@ export interface INotetakerNotificationServiceDeps {
   logger: ISimpleLogger;
   config: Pick<
     NotetakerConfig,
-    "admitPromptEmailsEnabled" | "botProvider" | "enabledPlatforms" | "recallRecording"
+    | "admitPromptEmailsEnabled"
+    | "attendeeEmailHostSenderOrganizationIds"
+    | "botProvider"
+    | "enabledPlatforms"
+    | "recallRecording"
   >;
 }
 
@@ -522,6 +526,7 @@ export class NotetakerNotificationService {
     const hostName = getNotetakerHostName(booking.organizer);
     const isPending = booking.status !== "ACCEPTED";
     const baseUrl = await this.getBookingBaseUrl(booking);
+    const senderOrganizationId = await this.getAttendeeEmailOrganizationId(booking);
     const recordedMedia = getNotetakerRecordedMedia(
       this.deps.config,
       await resolveNotetakerVideoRecorded({ booking, config: this.deps.config, bookingNotetakerRepository })
@@ -546,7 +551,7 @@ export class NotetakerNotificationService {
           isPending,
           recordedMedia,
           logoHref: baseUrl,
-          organizationId: booking.organizationId,
+          organizationId: senderOrganizationId,
         });
         sentEmails.push(attendee.email);
       } catch (error) {
@@ -618,6 +623,7 @@ export class NotetakerNotificationService {
     }
 
     const baseUrl = await this.getBookingBaseUrl(booking);
+    const senderOrganizationId = await this.getAttendeeEmailOrganizationId(booking);
     const notetakerUrl = `${baseUrl}/booking/${booking.uid}/notetaker`;
     let failureCount = 0;
     for (let i = 0; i < attendees.length; i++) {
@@ -635,7 +641,7 @@ export class NotetakerNotificationService {
           sharedByName,
           notetakerUrl,
           logoHref: baseUrl,
-          organizationId: booking.organizationId,
+          organizationId: senderOrganizationId,
         });
       } catch (error) {
         failureCount++;
@@ -651,6 +657,18 @@ export class NotetakerNotificationService {
         `NotetakerNotificationService: SHARED_WITH_ATTENDEES for booking ${bookingId} failed for ${failureCount} of ${attendees.length} recipients`
       );
     }
+  }
+
+  // Host emails find the sender through the recipient's own account. An attendee has none, so on a personal
+  // event type the host's organization is looked up, for the organizations that opted in.
+  private async getAttendeeEmailOrganizationId(booking: NotetakerBookingContext): Promise<number | null> {
+    if (booking.organizationId !== null) return booking.organizationId;
+
+    const optedInIds = this.deps.config.attendeeEmailHostSenderOrganizationIds;
+    if (optedInIds.length === 0) return null;
+
+    const hostOrganizationId = await this.deps.bookingNotetakerRepository.findHostOrganizationId(booking.id);
+    return hostOrganizationId !== null && optedInIds.includes(hostOrganizationId) ? hostOrganizationId : null;
   }
 
   // A personal event type has no organization of its own, so the organizer's organization stands in.
