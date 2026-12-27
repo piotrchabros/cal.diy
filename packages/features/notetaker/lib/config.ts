@@ -31,6 +31,8 @@ type NotetakerRecallRecordingPolicy = {
   video: boolean;
   // Event types whose meetings are recorded without video even when `video` is true
   audioOnlyEventTypeIds: number[];
+  // Organizations whose bookings and calendar meetings are recorded without video even when `video` is true
+  audioOnlyOrganizationIds: number[];
 };
 
 type NotetakerAgentSpeechProvider = "NONE" | "DEEPGRAM" | "RECALLAI_EN";
@@ -153,9 +155,9 @@ const recallRetentionSchema = limitSchema(DEFAULT_RECALL_RETENTION_HOURS)
   .transform((hours) => (hours === 0 ? null : hours));
 
 // Strict on purpose: an id lost to a typo would silently keep recording video.
-const eventTypeIdsSchema = z
+const idListSchema = z
   .string()
-  .regex(/^\s*([1-9]\d*(\s*,\s*[1-9]\d*)*)?\s*$/, "must be a comma-separated list of event type ids")
+  .regex(/^\s*([1-9]\d*(\s*,\s*[1-9]\d*)*)?\s*$/, "must be a comma-separated list of ids")
   .optional()
   .transform((value) =>
     (value ?? "")
@@ -295,7 +297,8 @@ const configObjectSchema = z.object({
     .enum(["0", "1", "false", "true"])
     .optional()
     .transform((value) => value === undefined || value === "1" || value === "true"),
-  NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS: eventTypeIdsSchema,
+  NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS: idListSchema,
+  NOTETAKER_RECALL_AUDIO_ONLY_ORGANIZATION_IDS: idListSchema,
   NOTETAKER_AGENT_ENABLED: z
     .enum(["0", "1", "false", "true", ""])
     .optional()
@@ -423,6 +426,7 @@ function getNotetakerConfig(env: NodeJS.ProcessEnv = process.env): NotetakerConf
       retentionHours: parsed.NOTETAKER_RECALL_RETENTION_HOURS,
       video: parsed.NOTETAKER_RECALL_RECORD_VIDEO,
       audioOnlyEventTypeIds: parsed.NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS,
+      audioOnlyOrganizationIds: parsed.NOTETAKER_RECALL_AUDIO_ONLY_ORGANIZATION_IDS,
     },
     agent: {
       enabled: parsed.NOTETAKER_AGENT_ENABLED,

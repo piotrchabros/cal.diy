@@ -820,7 +820,12 @@ describe("NotetakerDispatchService", () => {
       await buildService(fakeBinding(gateway), {
         ...config,
         botProvider: "RECALL",
-        recallRecording: { retentionHours: 168, video, audioOnlyEventTypeIds: [] },
+        recallRecording: {
+          retentionHours: 168,
+          video,
+          audioOnlyEventTypeIds: [],
+          audioOnlyOrganizationIds: [],
+        },
       }).dispatchDue();
       await settle(gateway);
 
@@ -834,7 +839,12 @@ describe("NotetakerDispatchService", () => {
       const audioOnlyConfig: NotetakerConfig = {
         ...config,
         botProvider: "RECALL",
-        recallRecording: { retentionHours: 168, video: true, audioOnlyEventTypeIds: [AUDIO_ONLY_ID] },
+        recallRecording: {
+          retentionHours: 168,
+          video: true,
+          audioOnlyEventTypeIds: [AUDIO_ONLY_ID],
+          audioOnlyOrganizationIds: [],
+        },
       };
 
       it.each([
@@ -848,6 +858,43 @@ describe("NotetakerDispatchService", () => {
 
         expect(joins[0][1]).toMatchObject({ recordVideo });
         expect(joins[0][0].noticeMessage).toContain(media);
+        expect(joins[0][0].noticeMessage?.includes("audio_and_video")).toBe(recordVideo);
+      });
+    });
+
+    describe("organizations recorded without video", () => {
+      const organizationConfig: NotetakerConfig = {
+        ...config,
+        botProvider: "RECALL",
+        recallRecording: {
+          retentionHours: 168,
+          video: true,
+          audioOnlyEventTypeIds: [],
+          audioOnlyOrganizationIds: [3],
+        },
+      };
+
+      it.each([
+        ["owned by the organization", 3, null, false],
+        ["owned by another organization with a participant of this one", 6, 3, false],
+        ["of another organization", 2, null, true],
+      ])("joins a calendar meeting %s with matching video and notice", async (_label, ownerOrg, participantOrg, recordVideo) => {
+        const bookingId = await seedArmed({
+          userId: 500,
+          eventTypeId: null,
+          organizer: { id: 500, name: "Piotr", email: "owner@example.com", locale: "pl" },
+        });
+        repositories.store.userOrganizationIds.set(500, ownerOrg);
+        if (participantOrg !== null) {
+          repositories.store.userOrganizationIds.set(501, participantOrg);
+          repositories.store.calendarParticipantUserIds.set(bookingId, [500, 501]);
+        }
+        const { gateway, joins } = joinRecorder();
+
+        await buildService(fakeBinding(gateway), organizationConfig).dispatchDue();
+
+        expect(joins[0][1]).toMatchObject({ recordVideo });
+        expect(joins[0][0].noticeMessage).toContain("pl:notetaker_media_audio");
         expect(joins[0][0].noticeMessage?.includes("audio_and_video")).toBe(recordVideo);
       });
     });

@@ -936,9 +936,12 @@ describe("NotetakerNotificationService", () => {
       });
 
       it.each([
-        [[10], "AUDIO"],
-        [[11], "AUDIO_AND_VIDEO"],
-      ])("names what is recorded when %j are audio only", async (audioOnlyEventTypeIds, media) => {
+        [[10], [], "AUDIO"],
+        [[11], [], "AUDIO_AND_VIDEO"],
+        [[], [3], "AUDIO"],
+        [[], [2], "AUDIO_AND_VIDEO"],
+      ])("names what is recorded when event types %j and organizations %j are audio only", async (audioOnlyEventTypeIds, audioOnlyOrganizationIds, media) => {
+        repositories.store.userOrganizationIds.set(ORGANIZER_ID, 3);
         setAttendees([buildAttendee(ANN)]);
         service = new NotetakerNotificationService({
           bookingNotetakerRepository: repositories.bookingNotetakerRepository,
@@ -953,7 +956,12 @@ describe("NotetakerNotificationService", () => {
           config: {
             ...getNotetakerConfig({}),
             botProvider: "RECALL",
-            recallRecording: { retentionHours: 168, video: true, audioOnlyEventTypeIds },
+            recallRecording: {
+              retentionHours: 168,
+              video: true,
+              audioOnlyEventTypeIds,
+              audioOnlyOrganizationIds,
+            },
           },
         });
 

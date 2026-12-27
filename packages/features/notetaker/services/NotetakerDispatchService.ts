@@ -751,7 +751,7 @@ export class NotetakerDispatchService {
     const startedLate = now.getTime() > booking.startTime.getTime() + STARTED_LATE_THRESHOLD_MS;
     const sharedWithColleagues = (await this.deps.accessService.resolveSharingScope(booking)) !== null;
     const recordVideo = await resolveNotetakerVideoRecorded({
-      booking: { eventTypeId: booking.eventTypeId, location: meetingUrl },
+      booking: { ...booking, location: meetingUrl },
       config,
       bookingNotetakerRepository: this.deps.bookingNotetakerRepository,
     });

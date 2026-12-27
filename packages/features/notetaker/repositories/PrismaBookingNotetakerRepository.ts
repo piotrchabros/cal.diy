@@ -117,6 +117,16 @@ const adHocResultsSessionBookingSelect = {
   metadata: true,
 } satisfies Prisma.BookingSelect;
 
+function eventTypeInOrganizationsWhere(organizationIds: number[]): Prisma.EventTypeWhereInput {
+  return {
+    OR: [
+      { owner: { organizationId: { in: organizationIds } } },
+      // An organization is a team itself, so an event type can hang on it directly or on one of its sub-teams.
+      { team: { OR: [{ id: { in: organizationIds } }, { parentId: { in: organizationIds } }] } },
+    ],
+  };
+}
+
 type ResultsSessionBookingRow = Prisma.BookingGetPayload<{ select: typeof resultsSessionBookingSelect }>;
 
 const resultsSessionWhere = {
@@ -678,6 +688,66 @@ export class PrismaBookingNotetakerRepository implements IBookingNotetakerReposi
       select: { id: true },
     });
     return booking !== null;
+  }
+
+  async existsByMeetingAndOrganizationIds(params: {
+    bookingId: number;
+    meetingUrls: string[];
+    startTime: Date;
+    endTime: Date;
+    organizationIds: number[];
+  }): Promise<boolean> {
+    const { bookingId, meetingUrls, startTime, endTime, organizationIds } = params;
+    const sameMeeting: Prisma.BookingWhereInput[] = [{ id: bookingId }];
+    if (meetingUrls.length > 0) {
+      sameMeeting.push({
+        status: { notIn: ["CANCELLED", "REJECTED"] },
+        startTime: { lt: endTime },
+        endTime: { gt: startTime },
+        OR: [
+          { location: { in: meetingUrls } },
+          { references: { some: { meetingUrl: { in: meetingUrls } } } },
+        ],
+      });
+    }
+
+    const organizationUsers = await this.prismaClient.user.findMany({
+      where: { organizationId: { in: organizationIds } },
+      select: { id: true },
+    });
+    const userIds = organizationUsers.map((user) => user.id);
+    const booking = await this.prismaClient.booking.findFirst({
+      where: {
+        AND: [
+          { OR: sameMeeting },
+          {
+            OR: [
+              { userId: { in: userIds } },
+              { eventType: eventTypeInOrganizationsWhere(organizationIds) },
+              // The first calendar to report a meeting owns its booking, so the owner alone can hide a participant.
+              {
+                notetakerCalendarMeeting: {
+                  participants: { some: { userId: { in: userIds }, removedAt: null } },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      select: { id: true },
+    });
+    return booking !== null;
+  }
+
+  async isEventTypeInOrganizations(params: {
+    eventTypeId: number;
+    organizationIds: number[];
+  }): Promise<boolean> {
+    const eventType = await this.prismaClient.eventType.findFirst({
+      where: { id: params.eventTypeId, ...eventTypeInOrganizationsWhere(params.organizationIds) },
+      select: { id: true },
+    });
+    return eventType !== null;
   }
 
   async countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number> {

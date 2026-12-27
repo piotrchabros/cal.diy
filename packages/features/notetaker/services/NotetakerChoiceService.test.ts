@@ -100,7 +100,12 @@ function buildConfig(overrides: Partial<NotetakerConfig> = {}): NotetakerConfig 
     googleAccountEmail: null,
     botName: null,
     recall: null,
-    recallRecording: { retentionHours: 168, video: true, audioOnlyEventTypeIds: [] },
+    recallRecording: {
+      retentionHours: 168,
+      video: true,
+      audioOnlyEventTypeIds: [],
+      audioOnlyOrganizationIds: [],
+    },
     ...overrides,
   };
 }
@@ -834,7 +839,35 @@ describe("NotetakerChoiceService", () => {
       service = buildService(
         buildConfig({
           botProvider: "RECALL",
-          recallRecording: { retentionHours: 168, video: true, audioOnlyEventTypeIds },
+          recallRecording: {
+            retentionHours: 168,
+            video: true,
+            audioOnlyEventTypeIds,
+            audioOnlyOrganizationIds: [],
+          },
+        })
+      );
+
+      expect((await getState()).recordedMedia).toBe(media);
+      expect((await service.getDisclosure({ eventTypeId: EVENT_TYPE_ID })).recordedMedia).toBe(media);
+    });
+
+    it.each([
+      [3, "AUDIO"],
+      [2, "AUDIO_AND_VIDEO"],
+    ])("names what is recorded for a host of organization %s when 3 is audio only", async (organizationId, media) => {
+      seedEventType();
+      repositories.store.userOrganizationIds.set(ORGANIZER_ID, organizationId);
+      repositories.store.addBooking(buildBooking({ eventTypeId: EVENT_TYPE_ID }));
+      service = buildService(
+        buildConfig({
+          botProvider: "RECALL",
+          recallRecording: {
+            retentionHours: 168,
+            video: true,
+            audioOnlyEventTypeIds: [],
+            audioOnlyOrganizationIds: [3],
+          },
         })
       );
 

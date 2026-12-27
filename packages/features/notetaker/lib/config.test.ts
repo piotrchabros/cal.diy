@@ -859,6 +859,7 @@ describe("getNotetakerConfig recall recording", () => {
       retentionHours: 168,
       video: true,
       audioOnlyEventTypeIds: [],
+      audioOnlyOrganizationIds: [],
     });
   });
 
@@ -867,7 +868,7 @@ describe("getNotetakerConfig recall recording", () => {
       getNotetakerConfig(
         env({ NOTETAKER_RECALL_RETENTION_HOURS: "72", NOTETAKER_RECALL_RECORD_VIDEO: "false" })
       ).recallRecording
-    ).toEqual({ retentionHours: 72, video: false, audioOnlyEventTypeIds: [] });
+    ).toEqual({ retentionHours: 72, video: false, audioOnlyEventTypeIds: [], audioOnlyOrganizationIds: [] });
   });
 
   it("treats 0 hours as the Recall account default", () => {
@@ -884,6 +885,7 @@ describe("getNotetakerConfig recall recording", () => {
     ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7;8"],
     ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "0"],
     ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7,,8"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_ORGANIZATION_IDS", "3,abc"],
   ])("rejects %s=%s", (name, value) => {
     expectConfigError({ [name]: value }, name);
   });
@@ -894,6 +896,13 @@ describe("getNotetakerConfig recall recording", () => {
     expect(isNotetakerVideoRecordedForEventType(config, 7)).toBe(false);
     expect(isNotetakerVideoRecordedForEventType(config, 9)).toBe(true);
     expect(isNotetakerVideoRecordedForEventType(config, null)).toBe(true);
+  });
+
+  it("reads the audio-only organizations", () => {
+    const { recallRecording } = getNotetakerConfig(
+      env({ NOTETAKER_RECALL_AUDIO_ONLY_ORGANIZATION_IDS: "3, 5" })
+    );
+    expect(recallRecording).toMatchObject({ video: true, audioOnlyOrganizationIds: [3, 5] });
   });
 
   it("does not turn video back on when it is off for the whole instance", () => {

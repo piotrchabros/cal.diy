@@ -260,6 +260,19 @@ export interface IBookingNotetakerRepository {
     meetingUrls: string[];
     eventTypeIds: number[];
   }): Promise<boolean>;
+  /**
+   * Whether the booking belongs to one of the organizations through its organizer, its event type or an active
+   * calendar meeting participant, or another active booking at the same time on one of the links does.
+   */
+  existsByMeetingAndOrganizationIds(params: {
+    bookingId: number;
+    meetingUrls: string[];
+    startTime: Date;
+    endTime: Date;
+    organizationIds: number[];
+  }): Promise<boolean>;
+  /** Whether the event type's owner or team belongs to one of the organizations. */
+  isEventTypeInOrganizations(params: { eventTypeId: number; organizationIds: number[] }): Promise<boolean>;
   /** Counts the user's ad-hoc bookings (metadata notetakerAdHoc = "true") created at or after `since`. */
   countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number>;
   /**
