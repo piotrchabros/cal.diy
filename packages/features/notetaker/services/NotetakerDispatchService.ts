@@ -16,6 +16,7 @@ import { getNotetakerRecordedMedia, NOTETAKER_SWEEP_BATCH_SIZE } from "../lib/co
 import { getBookingNotetakerEligibility, resolveMeetingLink } from "../lib/eligibility";
 import { getNotetakerHostName } from "../lib/hostName";
 import { getNotetakerRecordedMediaKey } from "../lib/recordingNotice";
+import { resolveNotetakerVideoRecorded } from "../lib/recordingPolicy";
 import { getProcessingOutcomeReason, NOTETAKER_LIVE_SESSION_STATUSES } from "../lib/sessionStateMachine";
 import type { INotetakerTasker } from "../lib/tasker/types";
 import type { INotetakerUserLookup } from "../lib/userLookup";
@@ -749,6 +750,11 @@ export class NotetakerDispatchService {
     const { t, hostName, displayName, organizationSettings } = await this.resolveDisplay(booking);
     const startedLate = now.getTime() > booking.startTime.getTime() + STARTED_LATE_THRESHOLD_MS;
     const sharedWithColleagues = (await this.deps.accessService.resolveSharingScope(booking)) !== null;
+    const recordVideo = await resolveNotetakerVideoRecorded({
+      booking: { eventTypeId: booking.eventTypeId, location: meetingUrl },
+      config,
+      bookingNotetakerRepository: this.deps.bookingNotetakerRepository,
+    });
 
     const session = await sessionRepository.create({
       bookingId: booking.id,
@@ -768,13 +774,13 @@ export class NotetakerDispatchService {
 
     return {
       session,
-      joinOptions: { avatar: botImage ? { kind: "jpeg", base64: botImage } : null },
+      joinOptions: { avatar: botImage ? { kind: "jpeg", base64: botImage } : null, recordVideo },
       joinRequest: {
         sessionId: session.id,
         platform,
         meetingUrl,
         displayName,
-        noticeMessage: this.getMeetingNotice(t, hostName, sharedWithColleagues),
+        noticeMessage: this.getMeetingNotice(t, hostName, sharedWithColleagues, recordVideo),
         scheduledStartAt: booking.startTime.toISOString(),
         callbackUrl: `${WEBAPP_URL}/api/notetaker/events`,
         limits: {
@@ -790,9 +796,10 @@ export class NotetakerDispatchService {
   private getMeetingNotice(
     t: Awaited<ReturnType<typeof getTranslation>>,
     hostName: string,
-    sharedWithColleagues: boolean
+    sharedWithColleagues: boolean,
+    recordVideo: boolean
   ): string {
-    const mediaKey = getNotetakerRecordedMediaKey(getNotetakerRecordedMedia(this.deps.config));
+    const mediaKey = getNotetakerRecordedMediaKey(getNotetakerRecordedMedia(this.deps.config, recordVideo));
     if (mediaKey === null) {
       return t(sharedWithColleagues ? "notetaker_meeting_notice_shared" : "notetaker_meeting_notice", {
         hostName,

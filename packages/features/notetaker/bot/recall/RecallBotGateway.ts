@@ -125,13 +125,18 @@ export function buildRecallRecordingConfig(agent: RecallMeetingAgentOptions): Re
   }
 }
 
+type RecallStoragePolicy = Pick<NotetakerRecallRecordingPolicy, "retentionHours" | "video">;
+
 // Empty when Recall should record and store by its account defaults.
-export function buildRecallStorageConfig(policy: NotetakerRecallRecordingPolicy): RecallRecordingConfig {
+export function buildRecallStorageConfig(policy: RecallStoragePolicy): RecallRecordingConfig {
   return {
     ...(policy.retentionHours === null
       ? {}
       : { retention: { type: "timed" as const, hours: policy.retentionHours } }),
-    ...(policy.video ? {} : { video_mixed_mp4: null, audio_mixed_mp3: {} }),
+    // The null skips the video file; the layout is what keeps cameras and shared screens from being captured at all.
+    ...(policy.video
+      ? {}
+      : { video_mixed_mp4: null, audio_mixed_mp3: {}, video_mixed_layout: "audio_only" as const }),
   };
 }
 
@@ -146,7 +151,7 @@ export function buildRecallCreateBotRequest(
   now: Date,
   avatar?: NotetakerBotAvatar | null,
   agent?: RecallMeetingAgentOptions | null,
-  recording?: NotetakerRecallRecordingPolicy | null
+  recording?: RecallStoragePolicy | null
 ): RecallCreateBotRequest {
   const recordingConfig: RecallRecordingConfig = {
     ...(recording ? buildRecallStorageConfig(recording) : {}),
@@ -213,14 +218,14 @@ export class RecallBotGateway implements INotetakerBotGateway {
   private readonly findExternalRef: (sessionId: string) => Promise<string | null>;
   private readonly now: () => Date;
   private readonly agent: RecallMeetingAgentOptions | null;
-  private readonly recording: NotetakerRecallRecordingPolicy | null;
+  private readonly recording: RecallStoragePolicy | null;
 
   constructor(deps: {
     client: IRecallApiClient;
     findExternalRef: (sessionId: string) => Promise<string | null>;
     now?: () => Date;
     agent?: RecallMeetingAgentOptions | null;
-    recording?: NotetakerRecallRecordingPolicy | null;
+    recording?: RecallStoragePolicy | null;
   }) {
     this.client = deps.client;
     this.findExternalRef = deps.findExternalRef;
@@ -235,7 +240,7 @@ export class RecallBotGateway implements INotetakerBotGateway {
   ): Promise<{ externalRef: string }> {
     const avatar = options?.avatar ?? null;
     try {
-      const bot = await this.createBotWithFallbacks(input, avatar);
+      const bot = await this.createBotWithFallbacks(input, avatar, this.getStoragePolicy(options));
       return { externalRef: bot.id };
     } catch (error) {
       const info = getRecallApiErrorInfo(error);
@@ -254,19 +259,25 @@ export class RecallBotGateway implements INotetakerBotGateway {
     }
   }
 
+  private getStoragePolicy(options?: NotetakerBotJoinOptions): RecallStoragePolicy | null {
+    if (options?.recordVideo !== false) return this.recording;
+    return { retentionHours: this.recording?.retentionHours ?? null, video: false };
+  }
+
   // An image or a bad agent setup Recall cannot accept must never stop note-taking, so each optional
   // part it rejects is dropped and the request retried without it. The retention and video policy is never
   // dropped: a meeting stored longer, or with more, than promised is worse than one without notes.
   private async createBotWithFallbacks(
     input: NotetakerBotJoinRequest,
-    avatar: NotetakerBotAvatar | null
+    avatar: NotetakerBotAvatar | null,
+    recording: RecallStoragePolicy | null
   ): Promise<RecallBot> {
     let currentAvatar = avatar;
     let currentAgent = this.agent;
     for (let retries = 0; ; retries++) {
       try {
         return await this.client.createBot(
-          buildRecallCreateBotRequest(input, this.now(), currentAvatar, currentAgent, this.recording)
+          buildRecallCreateBotRequest(input, this.now(), currentAvatar, currentAgent, recording)
         );
       } catch (error) {
         const info = getRecallApiErrorInfo(error);

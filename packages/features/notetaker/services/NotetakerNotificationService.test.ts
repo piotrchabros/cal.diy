@@ -935,6 +935,33 @@ describe("NotetakerNotificationService", () => {
         expect(input.recordedMedia).toBe("NONE");
       });
 
+      it.each([
+        [[10], "AUDIO"],
+        [[11], "AUDIO_AND_VIDEO"],
+      ])("names what is recorded when %j are audio only", async (audioOnlyEventTypeIds, media) => {
+        setAttendees([buildAttendee(ANN)]);
+        service = new NotetakerNotificationService({
+          bookingNotetakerRepository: repositories.bookingNotetakerRepository,
+          activityRepository: repositories.activityRepository,
+          sessionRepository: repositories.sessionRepository,
+          transcriptRepository: repositories.transcriptRepository,
+          summaryRepository: repositories.summaryRepository,
+          userRepository: userLookup,
+          calendarMeetingRepository,
+          organizationUrlService,
+          logger,
+          config: {
+            ...getNotetakerConfig({}),
+            botProvider: "RECALL",
+            recallRecording: { retentionHours: 168, video: true, audioOnlyEventTypeIds },
+          },
+        });
+
+        await sendNotice();
+
+        expect(noticeMock.mock.calls[0][0].recordedMedia).toBe(media);
+      });
+
       it("falls back to the app name when the booking has no organizer", async () => {
         repositories.store.addBooking(buildBooking({ userId: null, organizer: null }));
         setAttendees([buildAttendee(ANN)]);

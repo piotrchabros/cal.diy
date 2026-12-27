@@ -1244,11 +1244,16 @@ describe("RecallBotGateway.getState", () => {
 });
 
 describe("recording storage policy", () => {
-  const AUDIO_ONLY_7_DAYS: NotetakerRecallRecordingPolicy = { retentionHours: 168, video: false };
+  const AUDIO_ONLY_7_DAYS: NotetakerRecallRecordingPolicy = {
+    retentionHours: 168,
+    video: false,
+    audioOnlyEventTypeIds: [],
+  };
   const AUDIO_ONLY_CONFIG = {
     retention: { type: "timed", hours: 168 },
     video_mixed_mp4: null,
     audio_mixed_mp3: {},
+    video_mixed_layout: "audio_only",
   };
 
   it("is merged with the meeting agent config", () => {
@@ -1282,5 +1287,28 @@ describe("recording storage policy", () => {
 
     expect(getNotetakerBotGatewayFailure(error)).toBe("LINK_UNUSABLE");
     expect(client.createBot).toHaveBeenCalledTimes(1);
+  });
+
+  it("records only audio when the meeting asks for it, whatever the instance records", async () => {
+    const client = createFakeClient();
+    const recording = { ...AUDIO_ONLY_7_DAYS, video: true };
+
+    await createGateway({ client, recording }).requestJoin(buildJoinRequest(), { recordVideo: false });
+    await createGateway({ client, recording }).requestJoin(buildJoinRequest(), { recordVideo: true });
+
+    expect(client.createBot.mock.calls[0][0].recording_config).toStrictEqual(AUDIO_ONLY_CONFIG);
+    expect(client.createBot.mock.calls[1][0].recording_config).toStrictEqual({
+      retention: AUDIO_ONLY_CONFIG.retention,
+    });
+  });
+
+  it("does not turn video on for a meeting when the instance keeps it off", async () => {
+    const client = createFakeClient();
+
+    await createGateway({ client, recording: AUDIO_ONLY_7_DAYS }).requestJoin(buildJoinRequest(), {
+      recordVideo: true,
+    });
+
+    expect(client.createBot.mock.calls[0][0].recording_config).toStrictEqual(AUDIO_ONLY_CONFIG);
   });
 });

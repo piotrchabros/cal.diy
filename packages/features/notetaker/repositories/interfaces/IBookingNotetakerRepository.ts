@@ -255,6 +255,11 @@ export interface IBookingNotetakerRepository {
     location: string;
     metadata: Record<string, string>;
   }): Promise<{ id: number; uid: string }>;
+  /** Whether a booking of one of the event types has a reference with one of the meeting links. */
+  existsByMeetingUrlsAndEventTypeIds(params: {
+    meetingUrls: string[];
+    eventTypeIds: number[];
+  }): Promise<boolean>;
   /** Counts the user's ad-hoc bookings (metadata notetakerAdHoc = "true") created at or after `since`. */
   countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number>;
   /**

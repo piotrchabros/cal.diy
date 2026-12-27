@@ -29,6 +29,8 @@ type NotetakerRecallRecordingPolicy = {
   retentionHours: number | null;
   // false makes Recall capture audio only
   video: boolean;
+  // Event types whose meetings are recorded without video even when `video` is true
+  audioOnlyEventTypeIds: number[];
 };
 
 type NotetakerAgentSpeechProvider = "NONE" | "DEEPGRAM" | "RECALLAI_EN";
@@ -149,6 +151,19 @@ const recallRetentionSchema = limitSchema(DEFAULT_RECALL_RETENTION_HOURS)
     `must be 0 (Recall account default) or at least ${MIN_RECALL_RETENTION_HOURS}`
   )
   .transform((hours) => (hours === 0 ? null : hours));
+
+// Strict on purpose: an id lost to a typo would silently keep recording video.
+const eventTypeIdsSchema = z
+  .string()
+  .regex(/^\s*([1-9]\d*(\s*,\s*[1-9]\d*)*)?\s*$/, "must be a comma-separated list of event type ids")
+  .optional()
+  .transform((value) =>
+    (value ?? "")
+      .split(",")
+      .map((id) => id.trim())
+      .filter((id) => id.length > 0)
+      .map(Number)
+  );
 
 const platformsSchema = z
   .string()
@@ -280,6 +295,7 @@ const configObjectSchema = z.object({
     .enum(["0", "1", "false", "true"])
     .optional()
     .transform((value) => value === undefined || value === "1" || value === "true"),
+  NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS: eventTypeIdsSchema,
   NOTETAKER_AGENT_ENABLED: z
     .enum(["0", "1", "false", "true", ""])
     .optional()
@@ -406,6 +422,7 @@ function getNotetakerConfig(env: NodeJS.ProcessEnv = process.env): NotetakerConf
     recallRecording: {
       retentionHours: parsed.NOTETAKER_RECALL_RETENTION_HOURS,
       video: parsed.NOTETAKER_RECALL_RECORD_VIDEO,
+      audioOnlyEventTypeIds: parsed.NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS,
     },
     agent: {
       enabled: parsed.NOTETAKER_AGENT_ENABLED,
@@ -447,12 +464,21 @@ function isNotetakerBotProviderUsable(
   }
 }
 
+function isNotetakerVideoRecordedForEventType(
+  config: Pick<NotetakerConfig, "recallRecording">,
+  eventTypeId: number | null
+): boolean {
+  const { video, audioOnlyEventTypeIds } = config.recallRecording;
+  return video && (eventTypeId === null || !audioOnlyEventTypeIds.includes(eventTypeId));
+}
+
 // What the bot provider stores beyond the transcript. The self-hosted and fake bots keep no media.
 function getNotetakerRecordedMedia(
-  config: Pick<NotetakerConfig, "botProvider" | "recallRecording">
+  config: Pick<NotetakerConfig, "botProvider">,
+  recordVideo: boolean
 ): NotetakerRecordedMediaDto {
   if (config.botProvider !== "RECALL") return "NONE";
-  return config.recallRecording.video ? "AUDIO_AND_VIDEO" : "AUDIO";
+  return recordVideo ? "AUDIO_AND_VIDEO" : "AUDIO";
 }
 
 // A misconfigured agent is reported as unusable rather than thrown at startup, so it never blocks plain note-taking.
@@ -515,6 +541,7 @@ export {
   getNotetakerSummaryGeneratorKind,
   isNotetakerAgentBrowserUsable,
   isNotetakerAgentUsable,
+  isNotetakerVideoRecordedForEventType,
   isNotetakerAgentVoiceUsable,
   isNotetakerBotProviderUsable,
   NOTETAKER_SWEEP_BATCH_SIZE,

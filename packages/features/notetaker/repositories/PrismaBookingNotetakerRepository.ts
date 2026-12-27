@@ -665,6 +665,21 @@ export class PrismaBookingNotetakerRepository implements IBookingNotetakerReposi
     });
   }
 
+  async existsByMeetingUrlsAndEventTypeIds(params: {
+    meetingUrls: string[];
+    eventTypeIds: number[];
+  }): Promise<boolean> {
+    // Starts from the few audio-only event types: BookingReference.meetingUrl has no index.
+    const booking = await this.prismaClient.booking.findFirst({
+      where: {
+        eventTypeId: { in: params.eventTypeIds },
+        references: { some: { meetingUrl: { in: params.meetingUrls } } },
+      },
+      select: { id: true },
+    });
+    return booking !== null;
+  }
+
   async countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number> {
     return await this.prismaClient.booking.count({
       where: { userId: params.userId, createdAt: { gte: params.since }, metadata: adHocFilter },

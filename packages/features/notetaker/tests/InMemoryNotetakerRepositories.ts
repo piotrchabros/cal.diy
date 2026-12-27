@@ -594,6 +594,20 @@ export class InMemoryBookingNotetakerRepository implements IBookingNotetakerRepo
     return { id, uid: data.uid };
   }
 
+  // The seeds keep no reference links, so the booking's location stands in for them.
+  async existsByMeetingUrlsAndEventTypeIds(params: {
+    meetingUrls: string[];
+    eventTypeIds: number[];
+  }): Promise<boolean> {
+    return Array.from(this.store.bookings.values()).some(
+      (booking) =>
+        booking.eventTypeId !== null &&
+        params.eventTypeIds.includes(booking.eventTypeId) &&
+        booking.location !== null &&
+        params.meetingUrls.includes(booking.location)
+    );
+  }
+
   async countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number> {
     return Array.from(this.store.bookings.values()).filter(
       (booking) =>

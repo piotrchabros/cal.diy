@@ -8,6 +8,7 @@ import {
   isNotetakerAgentUsable,
   isNotetakerAgentVoiceUsable,
   isNotetakerBotProviderUsable,
+  isNotetakerVideoRecordedForEventType,
   NOTETAKER_SWEEP_BATCH_SIZE,
   type NotetakerConfig,
   type NotetakerFakeScenario,
@@ -854,7 +855,11 @@ describe("isNotetakerAgentBrowserUsable", () => {
 
 describe("getNotetakerConfig recall recording", () => {
   it("deletes recordings after 7 days and keeps video by default", () => {
-    expect(getNotetakerConfig(env()).recallRecording).toEqual({ retentionHours: 168, video: true });
+    expect(getNotetakerConfig(env()).recallRecording).toEqual({
+      retentionHours: 168,
+      video: true,
+      audioOnlyEventTypeIds: [],
+    });
   });
 
   it("reads an explicit retention and video switch", () => {
@@ -862,7 +867,7 @@ describe("getNotetakerConfig recall recording", () => {
       getNotetakerConfig(
         env({ NOTETAKER_RECALL_RETENTION_HOURS: "72", NOTETAKER_RECALL_RECORD_VIDEO: "false" })
       ).recallRecording
-    ).toEqual({ retentionHours: 72, video: false });
+    ).toEqual({ retentionHours: 72, video: false, audioOnlyEventTypeIds: [] });
   });
 
   it("treats 0 hours as the Recall account default", () => {
@@ -875,19 +880,32 @@ describe("getNotetakerConfig recall recording", () => {
     ["NOTETAKER_RECALL_RETENTION_HOURS", "23"],
     ["NOTETAKER_RECALL_RETENTION_HOURS", "7d"],
     ["NOTETAKER_RECALL_RECORD_VIDEO", "nope"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7,abc"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7;8"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "0"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7,,8"],
   ])("rejects %s=%s", (name, value) => {
     expectConfigError({ [name]: value }, name);
   });
 
+  it("turns video off only for the listed event types", () => {
+    const config = getNotetakerConfig(env({ NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS: "7, 8" }));
+    expect(config.recallRecording.audioOnlyEventTypeIds).toEqual([7, 8]);
+    expect(isNotetakerVideoRecordedForEventType(config, 7)).toBe(false);
+    expect(isNotetakerVideoRecordedForEventType(config, 9)).toBe(true);
+    expect(isNotetakerVideoRecordedForEventType(config, null)).toBe(true);
+  });
+
+  it("does not turn video back on when it is off for the whole instance", () => {
+    const config = getNotetakerConfig(
+      env({ NOTETAKER_RECALL_RECORD_VIDEO: "false", NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS: "7" })
+    );
+    expect(isNotetakerVideoRecordedForEventType(config, 9)).toBe(false);
+  });
+
   it("names the stored media only for Recall", () => {
-    const { recallRecording } = getNotetakerConfig(env());
-    expect(getNotetakerRecordedMedia({ botProvider: "RECALL", recallRecording })).toBe("AUDIO_AND_VIDEO");
-    expect(
-      getNotetakerRecordedMedia({
-        botProvider: "RECALL",
-        recallRecording: { ...recallRecording, video: false },
-      })
-    ).toBe("AUDIO");
-    expect(getNotetakerRecordedMedia({ botProvider: "SELF_HOSTED", recallRecording })).toBe("NONE");
+    expect(getNotetakerRecordedMedia({ botProvider: "RECALL" }, true)).toBe("AUDIO_AND_VIDEO");
+    expect(getNotetakerRecordedMedia({ botProvider: "RECALL" }, false)).toBe("AUDIO");
+    expect(getNotetakerRecordedMedia({ botProvider: "SELF_HOSTED" }, true)).toBe("NONE");
   });
 });

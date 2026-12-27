@@ -288,6 +288,7 @@ describe("NotetakerBotGatewayFactory", () => {
         retention: { type: "timed", hours: 168 },
         video_mixed_mp4: null,
         audio_mixed_mp3: {},
+        video_mixed_layout: "audio_only",
       });
     });
   });

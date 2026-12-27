@@ -100,6 +100,7 @@ function buildConfig(overrides: Partial<NotetakerConfig> = {}): NotetakerConfig 
     googleAccountEmail: null,
     botName: null,
     recall: null,
+    recallRecording: { retentionHours: 168, video: true, audioOnlyEventTypeIds: [] },
     ...overrides,
   };
 }
@@ -822,6 +823,23 @@ describe("NotetakerChoiceService", () => {
         meetingContacts: [],
         transcriptWebhookSent: false,
       });
+    });
+
+    it.each([
+      [[EVENT_TYPE_ID], "AUDIO"],
+      [[EVENT_TYPE_ID + 1], "AUDIO_AND_VIDEO"],
+    ])("names what is recorded when %j are audio only", async (audioOnlyEventTypeIds, media) => {
+      seedEventType();
+      repositories.store.addBooking(buildBooking({ eventTypeId: EVENT_TYPE_ID }));
+      service = buildService(
+        buildConfig({
+          botProvider: "RECALL",
+          recallRecording: { retentionHours: 168, video: true, audioOnlyEventTypeIds },
+        })
+      );
+
+      expect((await getState()).recordedMedia).toBe(media);
+      expect((await service.getDisclosure({ eventTypeId: EVENT_TYPE_ID })).recordedMedia).toBe(media);
     });
 
     it("returns the meeting contacts and the webhook delivery to the host", async () => {

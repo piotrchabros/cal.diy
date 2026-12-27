@@ -17,6 +17,7 @@ import { isCalendarMeetingBookingMetadata } from "../lib/calendarMeeting";
 import type { NotetakerConfig } from "../lib/config";
 import { getNotetakerRecordedMedia } from "../lib/config";
 import { getNotetakerHostName } from "../lib/hostName";
+import { resolveNotetakerVideoRecorded } from "../lib/recordingPolicy";
 import type { NotetakerSendNotificationPayload } from "../lib/tasker/types";
 import type { INotetakerUserLookup, NotetakerUserRecord } from "../lib/userLookup";
 import type {
@@ -62,7 +63,10 @@ export interface INotetakerNotificationServiceDeps {
   calendarMeetingRepository: Pick<INotetakerCalendarMeetingRepository, "listActiveParticipantUserIds">;
   organizationUrlService: Pick<OrganizationUrlService, "getBaseUrl" | "getBaseUrlForUser">;
   logger: ISimpleLogger;
-  config: Pick<NotetakerConfig, "admitPromptEmailsEnabled" | "botProvider" | "recallRecording">;
+  config: Pick<
+    NotetakerConfig,
+    "admitPromptEmailsEnabled" | "botProvider" | "enabledPlatforms" | "recallRecording"
+  >;
 }
 
 // Log lines and error messages in this file carry ids and codes only: never an email
@@ -518,6 +522,10 @@ export class NotetakerNotificationService {
     const hostName = getNotetakerHostName(booking.organizer);
     const isPending = booking.status !== "ACCEPTED";
     const baseUrl = await this.getBookingBaseUrl(booking);
+    const recordedMedia = getNotetakerRecordedMedia(
+      this.deps.config,
+      await resolveNotetakerVideoRecorded({ booking, config: this.deps.config, bookingNotetakerRepository })
+    );
 
     // Sent whatever the event type's email settings are, because it is a transparency notice.
     const sentEmails: string[] = [];
@@ -536,7 +544,7 @@ export class NotetakerNotificationService {
           bookingStartTime: booking.startTime,
           hostName,
           isPending,
-          recordedMedia: getNotetakerRecordedMedia(this.deps.config),
+          recordedMedia,
           logoHref: baseUrl,
           organizationId: booking.organizationId,
         });
