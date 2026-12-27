@@ -868,6 +868,75 @@ describe("createEvent", () => {
 
     log.info("createEvent with hangoutLink patch test passed");
   });
+
+  describe("when adding the Meet link to the created event fails", () => {
+    const hangoutLink = "https://meet.google.com/abc-defg-hij";
+    const rateLimitError = Object.assign(new Error("Rate Limit Exceeded"), {
+      code: 403,
+      status: 403,
+      errors: [{ domain: "usageLimits", reason: "rateLimitExceeded", message: "Rate Limit Exceeded" }],
+    });
+
+    async function createEventWithPatch(eventsPatchMock: ReturnType<typeof vi.fn>) {
+      const calendarService = BuildCalendarService(mockCredential);
+      setFullMockOAuthManagerRequest();
+      const eventsInsertMock = vi.fn().mockResolvedValue({ data: { id: "created-event", hangoutLink } });
+      calendarMock.calendar_v3.Calendar().events.insert = eventsInsertMock;
+      calendarMock.calendar_v3.Calendar().events.patch = eventsPatchMock;
+      const setTimeoutSpy = vi.spyOn(globalThis, "setTimeout").mockImplementation((callback) => {
+        callback();
+        return 0 as unknown as ReturnType<typeof setTimeout>;
+      });
+      try {
+        const created = calendarService.createEvent(
+          {
+            type: "test-event-type",
+            uid: "cal-event-uid-rate-limit",
+            title: "Test Meeting",
+            startTime: "2024-06-15T10:00:00Z",
+            endTime: "2024-06-15T11:00:00Z",
+            organizer: {
+              id: 1,
+              name: "Test Organizer",
+              email: "organizer@example.com",
+              timeZone: "UTC",
+              language: { translate: (...args: any[]) => args[0], locale: "en" },
+            },
+            attendees: [],
+            location: "integrations:google:meet",
+            calendarDescription: "Test meeting description",
+          },
+          mockCredential.id
+        );
+        return { result: await created, eventsInsertMock };
+      } finally {
+        setTimeoutSpy.mockRestore();
+      }
+    }
+
+    test("retries a rate limit and returns the created event", async () => {
+      const patch = vi.fn().mockRejectedValueOnce(rateLimitError).mockResolvedValue({ data: {} });
+      const { result, eventsInsertMock } = await createEventWithPatch(patch);
+      expect(result).toMatchObject({ id: "created-event", hangoutLink, additionalInfo: { hangoutLink } });
+      expect(patch).toHaveBeenCalledTimes(2);
+      expect(eventsInsertMock).toHaveBeenCalledTimes(1);
+    });
+
+    test("still returns the created event when the rate limit persists", async () => {
+      const patch = vi.fn().mockRejectedValue(rateLimitError);
+      const { result, eventsInsertMock } = await createEventWithPatch(patch);
+      expect(result).toMatchObject({ id: "created-event", hangoutLink });
+      expect(patch).toHaveBeenCalledTimes(3);
+      expect(eventsInsertMock).toHaveBeenCalledTimes(1);
+    });
+
+    test("does not retry other errors and still returns the created event", async () => {
+      const patch = vi.fn().mockRejectedValue(Object.assign(new Error("Forbidden"), { code: 403 }));
+      const { result } = await createEventWithPatch(patch);
+      expect(result).toMatchObject({ id: "created-event", hangoutLink });
+      expect(patch).toHaveBeenCalledTimes(1);
+    });
+  });
 });
 
 describe("updateEvent", () => {
