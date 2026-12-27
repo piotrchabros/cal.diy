@@ -100,6 +100,12 @@ function buildConfig(overrides: Partial<NotetakerConfig> = {}): NotetakerConfig 
     googleAccountEmail: null,
     botName: null,
     recall: null,
+    recallRecording: {
+      retentionHours: 168,
+      video: true,
+      audioOnlyEventTypeIds: [],
+      audioOnlyOrganizationIds: [],
+    },
     ...overrides,
   };
 }
@@ -813,6 +819,7 @@ describe("NotetakerChoiceService", () => {
         isRecurring: false,
         isAdHoc: false,
         isCalendarMeeting: false,
+        recordedMedia: "NONE",
         session: null,
         transcript: null,
         summary: null,
@@ -821,6 +828,51 @@ describe("NotetakerChoiceService", () => {
         meetingContacts: [],
         transcriptWebhookSent: false,
       });
+    });
+
+    it.each([
+      [[EVENT_TYPE_ID], "AUDIO"],
+      [[EVENT_TYPE_ID + 1], "AUDIO_AND_VIDEO"],
+    ])("names what is recorded when %j are audio only", async (audioOnlyEventTypeIds, media) => {
+      seedEventType();
+      repositories.store.addBooking(buildBooking({ eventTypeId: EVENT_TYPE_ID }));
+      service = buildService(
+        buildConfig({
+          botProvider: "RECALL",
+          recallRecording: {
+            retentionHours: 168,
+            video: true,
+            audioOnlyEventTypeIds,
+            audioOnlyOrganizationIds: [],
+          },
+        })
+      );
+
+      expect((await getState()).recordedMedia).toBe(media);
+      expect((await service.getDisclosure({ eventTypeId: EVENT_TYPE_ID })).recordedMedia).toBe(media);
+    });
+
+    it.each([
+      [3, "AUDIO"],
+      [2, "AUDIO_AND_VIDEO"],
+    ])("names what is recorded for a host of organization %s when 3 is audio only", async (organizationId, media) => {
+      seedEventType();
+      repositories.store.userOrganizationIds.set(ORGANIZER_ID, organizationId);
+      repositories.store.addBooking(buildBooking({ eventTypeId: EVENT_TYPE_ID }));
+      service = buildService(
+        buildConfig({
+          botProvider: "RECALL",
+          recallRecording: {
+            retentionHours: 168,
+            video: true,
+            audioOnlyEventTypeIds: [],
+            audioOnlyOrganizationIds: [3],
+          },
+        })
+      );
+
+      expect((await getState()).recordedMedia).toBe(media);
+      expect((await service.getDisclosure({ eventTypeId: EVENT_TYPE_ID })).recordedMedia).toBe(media);
     });
 
     it("returns the meeting contacts and the webhook delivery to the host", async () => {
@@ -1521,6 +1573,7 @@ describe("NotetakerChoiceService", () => {
       expect(Object.keys(result).sort()).toEqual([
         "enabledByDefault",
         "onBehalfOf",
+        "recordedMedia",
         "sharedWithColleagues",
         "supportedLocationTypes",
       ]);
@@ -1529,6 +1582,7 @@ describe("NotetakerChoiceService", () => {
         onBehalfOf: "Organizer",
         sharedWithColleagues: false,
         supportedLocationTypes: [MeetLocationType],
+        recordedMedia: "NONE",
       });
     });
 
@@ -1662,6 +1716,7 @@ describe("NotetakerChoiceService", () => {
         onBehalfOf: "Organizer",
         sharedWithColleagues: false,
         supportedLocationTypes: [MeetLocationType],
+        recordedMedia: "NONE",
       });
     });
 

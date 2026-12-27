@@ -140,7 +140,13 @@ export type RecallStreamingTranscriptProvider =
 
 export type RecallRecordingConfig = {
   transcript?: { provider: RecallStreamingTranscriptProvider };
-  realtime_endpoints: Array<{ type: "webhook"; url: string; events: RecallRealtimeEventName[] }>;
+  realtime_endpoints?: Array<{ type: "webhook"; url: string; events: RecallRealtimeEventName[] }>;
+  retention?: { type: "timed"; hours: number };
+  // Recall records mixed video unless this is an explicit null.
+  video_mixed_mp4?: null;
+  audio_mixed_mp3?: Record<string, never>;
+  // Leaves participant cameras and screen shares out of everything Recall records.
+  video_mixed_layout?: "audio_only";
 };
 
 export type RecallOutputAudioRequest = { kind: "mp3"; b64_data: string };

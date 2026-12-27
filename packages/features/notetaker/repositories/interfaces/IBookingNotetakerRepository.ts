@@ -255,6 +255,26 @@ export interface IBookingNotetakerRepository {
     location: string;
     metadata: Record<string, string>;
   }): Promise<{ id: number; uid: string }>;
+  /** Whether a booking of one of the event types has a reference with one of the meeting links. */
+  existsByMeetingUrlsAndEventTypeIds(params: {
+    meetingUrls: string[];
+    eventTypeIds: number[];
+  }): Promise<boolean>;
+  /**
+   * Whether the booking belongs to one of the organizations through its organizer, its event type or an active
+   * calendar meeting participant, or another active booking at the same time on one of the links does.
+   */
+  existsByMeetingAndOrganizationIds(params: {
+    bookingId: number;
+    meetingUrls: string[];
+    startTime: Date;
+    endTime: Date;
+    organizationIds: number[];
+  }): Promise<boolean>;
+  /** Whether the event type's owner or team belongs to one of the organizations. */
+  isEventTypeInOrganizations(params: { eventTypeId: number; organizationIds: number[] }): Promise<boolean>;
+  /** The organization of the booking's host, also when the booking itself has none (personal event types). */
+  findHostOrganizationId(bookingId: number): Promise<number | null>;
   /** Counts the user's ad-hoc bookings (metadata notetakerAdHoc = "true") created at or after `since`. */
   countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number>;
   /**

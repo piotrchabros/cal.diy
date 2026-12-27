@@ -2,11 +2,13 @@ import { ErrorWithCode } from "@calcom/lib/errors";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getNotetakerConfig,
+  getNotetakerRecordedMedia,
   getNotetakerSummaryGeneratorKind,
   isNotetakerAgentBrowserUsable,
   isNotetakerAgentUsable,
   isNotetakerAgentVoiceUsable,
   isNotetakerBotProviderUsable,
+  isNotetakerVideoRecordedForEventType,
   NOTETAKER_SWEEP_BATCH_SIZE,
   type NotetakerConfig,
   type NotetakerFakeScenario,
@@ -848,5 +850,80 @@ describe("isNotetakerAgentBrowserUsable", () => {
     ["AGENT_BROWSER_SECRET", "too-short"],
   ])("is false when %s is %j", (variable, value) => {
     expect(isNotetakerAgentBrowserUsable(configFor({ [variable]: value }))).toBe(false);
+  });
+});
+
+describe("getNotetakerConfig recall recording", () => {
+  it("deletes recordings after 7 days and keeps video by default", () => {
+    expect(getNotetakerConfig(env()).recallRecording).toEqual({
+      retentionHours: 168,
+      video: true,
+      audioOnlyEventTypeIds: [],
+      audioOnlyOrganizationIds: [],
+    });
+  });
+
+  it("reads an explicit retention and video switch", () => {
+    expect(
+      getNotetakerConfig(
+        env({ NOTETAKER_RECALL_RETENTION_HOURS: "72", NOTETAKER_RECALL_RECORD_VIDEO: "false" })
+      ).recallRecording
+    ).toEqual({ retentionHours: 72, video: false, audioOnlyEventTypeIds: [], audioOnlyOrganizationIds: [] });
+  });
+
+  it("treats 0 hours as the Recall account default", () => {
+    expect(
+      getNotetakerConfig(env({ NOTETAKER_RECALL_RETENTION_HOURS: "0" })).recallRecording.retentionHours
+    ).toBeNull();
+  });
+
+  it.each([
+    ["NOTETAKER_RECALL_RETENTION_HOURS", "23"],
+    ["NOTETAKER_RECALL_RETENTION_HOURS", "7d"],
+    ["NOTETAKER_RECALL_RECORD_VIDEO", "nope"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7,abc"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7;8"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "0"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS", "7,,8"],
+    ["NOTETAKER_RECALL_AUDIO_ONLY_ORGANIZATION_IDS", "3,abc"],
+    ["NOTETAKER_ATTENDEE_EMAIL_HOST_SENDER_ORGANIZATION_IDS", "3,abc"],
+  ])("rejects %s=%s", (name, value) => {
+    expectConfigError({ [name]: value }, name);
+  });
+
+  it("turns video off only for the listed event types", () => {
+    const config = getNotetakerConfig(env({ NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS: "7, 8" }));
+    expect(config.recallRecording.audioOnlyEventTypeIds).toEqual([7, 8]);
+    expect(isNotetakerVideoRecordedForEventType(config, 7)).toBe(false);
+    expect(isNotetakerVideoRecordedForEventType(config, 9)).toBe(true);
+    expect(isNotetakerVideoRecordedForEventType(config, null)).toBe(true);
+  });
+
+  it("reads the audio-only organizations", () => {
+    const { recallRecording } = getNotetakerConfig(
+      env({ NOTETAKER_RECALL_AUDIO_ONLY_ORGANIZATION_IDS: "3, 5" })
+    );
+    expect(recallRecording).toMatchObject({ video: true, audioOnlyOrganizationIds: [3, 5] });
+  });
+
+  it("does not turn video back on when it is off for the whole instance", () => {
+    const config = getNotetakerConfig(
+      env({ NOTETAKER_RECALL_RECORD_VIDEO: "false", NOTETAKER_RECALL_AUDIO_ONLY_EVENT_TYPE_IDS: "7" })
+    );
+    expect(isNotetakerVideoRecordedForEventType(config, 9)).toBe(false);
+  });
+
+  it("names the stored media only for Recall", () => {
+    expect(getNotetakerRecordedMedia({ botProvider: "RECALL" }, true)).toBe("AUDIO_AND_VIDEO");
+    expect(getNotetakerRecordedMedia({ botProvider: "RECALL" }, false)).toBe("AUDIO");
+    expect(getNotetakerRecordedMedia({ botProvider: "SELF_HOSTED" }, true)).toBe("NONE");
+  });
+
+  it("reads the organizations whose attendee emails use the host's sender", () => {
+    expect(getNotetakerConfig(env()).attendeeEmailHostSenderOrganizationIds).toEqual([]);
+    expect(
+      getNotetakerConfig(env({ NOTETAKER_ATTENDEE_EMAIL_HOST_SENDER_ORGANIZATION_IDS: "3, 5" }))
+        .attendeeEmailHostSenderOrganizationIds
+    ).toEqual([3, 5]);
   });
 });

@@ -1,5 +1,6 @@
 "use client";
 
+import { getNotetakerRecordedMediaKey } from "@calcom/features/notetaker/lib/recordingNotice";
 import type { NotetakerIneligibilityReasonDto, NotetakerStateDto } from "@calcom/lib/dto/NotetakerStateDto";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import { Alert } from "@calcom/ui/components/alert";
@@ -150,6 +151,8 @@ export function NotetakerBookingSection({ bookingUid }: { bookingUid: string }):
     return t("notetaker_disabled_at", { date });
   })();
 
+  const recordedMediaKey = getNotetakerRecordedMediaKey(state.recordedMedia);
+
   const confirmScope = (scope: "THIS_BOOKING" | "ALL_FUTURE_OCCURRENCES"): void => {
     if (pendingScope === null) return;
     setEnabled.mutate({ bookingUid, enabled: pendingScope, scope });
@@ -184,7 +187,11 @@ export function NotetakerBookingSection({ bookingUid }: { bookingUid: string }):
             }}
             data-testid="notetaker-toggle"
           />
-          <p className="text-sm text-subtle">{t("notetaker_toggle_description")}</p>
+          <p className="text-sm text-subtle">
+            {recordedMediaKey === null
+              ? t("notetaker_toggle_description")
+              : t("notetaker_toggle_description_recorded", { media: t(recordedMediaKey) })}
+          </p>
           <Dialog
             open={pendingScope !== null}
             onOpenChange={(open) => {

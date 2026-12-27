@@ -12,10 +12,14 @@ import { ErrorWithCode } from "@calcom/lib/errors";
 import { readAdHocBookingMetadata } from "../lib/adHocMeeting";
 import { isCalendarMeetingBookingMetadata } from "../lib/calendarMeeting";
 import type { NotetakerConfig } from "../lib/config";
-import { isNotetakerBotProviderUsable } from "../lib/config";
+import { getNotetakerRecordedMedia, isNotetakerBotProviderUsable } from "../lib/config";
 import { getBookingNotetakerEligibility, getEventTypeNotetakerAvailability } from "../lib/eligibility";
 import { parseEventTypeLocations } from "../lib/eventTypeLocations";
 import type { INotetakerMembershipLookup } from "../lib/membershipLookup";
+import {
+  resolveNotetakerVideoRecorded,
+  resolveNotetakerVideoRecordedForEventType,
+} from "../lib/recordingPolicy";
 import { getDisplayedStatus } from "../lib/sessionStateMachine";
 import { toNotetakerSharingSource } from "../lib/sharingScope";
 import { toNotetakerSummaryDto } from "../lib/summaryDto";
@@ -277,6 +281,14 @@ export class NotetakerChoiceService {
       isRecurring: booking.recurringEventId !== null,
       isAdHoc: readAdHocBookingMetadata(booking.metadata).isAdHoc,
       isCalendarMeeting: isCalendarMeetingBookingMetadata(booking.metadata),
+      recordedMedia: getNotetakerRecordedMedia(
+        this.deps.config,
+        await resolveNotetakerVideoRecorded({
+          booking,
+          config: this.deps.config,
+          bookingNotetakerRepository: this.deps.bookingNotetakerRepository,
+        })
+      ),
       session: stateSession ? toSessionDto(stateSession) : null,
       transcript: transcript ? toTranscriptDto(transcript) : null,
       summary: summary ? toNotetakerSummaryDto(summary) : null,
@@ -337,6 +349,14 @@ export class NotetakerChoiceService {
       sharedWithColleagues:
         (await this.deps.accessService.resolveSharingScope(toNotetakerSharingSource(context))) !== null,
       supportedLocationTypes: availability.supportedLocationTypes,
+      recordedMedia: getNotetakerRecordedMedia(
+        this.deps.config,
+        await resolveNotetakerVideoRecordedForEventType({
+          eventTypeId: params.eventTypeId,
+          config: this.deps.config,
+          bookingNotetakerRepository: this.deps.bookingNotetakerRepository,
+        })
+      ),
     };
   }
 

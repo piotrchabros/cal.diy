@@ -245,20 +245,51 @@ describe("NotetakerBotGatewayFactory", () => {
       ]);
     });
 
-    it("omits recording_config when the agent is disabled", async () => {
+    it("sends only the storage policy when the agent is disabled", async () => {
       vi.stubEnv("NODE_ENV", "test");
       const config = getNotetakerConfig({ ...AGENT_ENV, NOTETAKER_AGENT_ENABLED: "false" });
 
       const body = await captureRecallCreateBotBody(config, "https://app.example.com");
 
-      expect(body.recording_config).toBeUndefined();
+      expect(body.recording_config).toEqual({ retention: { type: "timed", hours: 168 } });
     });
 
-    it("omits recording_config when the webapp is not reachable over HTTPS", async () => {
+    it("sends only the storage policy when the webapp is not reachable over HTTPS", async () => {
       vi.stubEnv("NODE_ENV", "test");
       const body = await captureRecallCreateBotBody(getNotetakerConfig(AGENT_ENV), "http://localhost:3000");
 
-      expect(body.recording_config).toBeUndefined();
+      expect(body.recording_config).toEqual({ retention: { type: "timed", hours: 168 } });
+    });
+
+    it("sends no recording_config when retention is left to the Recall account", async () => {
+      vi.stubEnv("NODE_ENV", "test");
+      const config = getNotetakerConfig({
+        ...AGENT_ENV,
+        NOTETAKER_AGENT_ENABLED: "false",
+        NOTETAKER_RECALL_RETENTION_HOURS: "0",
+      });
+
+      const body = await captureRecallCreateBotBody(config, "https://app.example.com");
+
+      expect(body).not.toHaveProperty("recording_config");
+    });
+
+    it("records audio only when video is turned off", async () => {
+      vi.stubEnv("NODE_ENV", "test");
+      const config = getNotetakerConfig({
+        ...AGENT_ENV,
+        NOTETAKER_AGENT_ENABLED: "false",
+        NOTETAKER_RECALL_RECORD_VIDEO: "false",
+      });
+
+      const body = await captureRecallCreateBotBody(config, "https://app.example.com");
+
+      expect(body.recording_config).toEqual({
+        retention: { type: "timed", hours: 168 },
+        video_mixed_mp4: null,
+        audio_mixed_mp3: {},
+        video_mixed_layout: "audio_only",
+      });
     });
   });
 });

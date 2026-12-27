@@ -158,6 +158,7 @@ describe.skipIf(!RUNS_ON_ISOLATED_DATABASE)(SUITE, () => {
         onBehalfOf: host.name,
         sharedWithColleagues: false,
         supportedLocationTypes: ["integrations:google:meet"],
+        recordedMedia: "NONE",
       });
 
       const booking = await harness.createBooking({

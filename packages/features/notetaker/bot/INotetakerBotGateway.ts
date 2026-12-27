@@ -11,7 +11,11 @@ import type {
 export type NotetakerBotAvatar = { kind: "jpeg"; base64: string };
 
 // Kept apart from NotetakerBotJoinRequest: SelfHostedBotGateway JSON-posts the whole request to the bot.
-export type NotetakerBotJoinOptions = { avatar?: NotetakerBotAvatar | null };
+export type NotetakerBotJoinOptions = {
+  avatar?: NotetakerBotAvatar | null;
+  /** false records audio only. Left out, the provider's own setting applies; true never overrides a disabled one. */
+  recordVideo?: boolean;
+};
 
 export interface INotetakerBotGateway {
   /**

@@ -195,6 +195,9 @@ export class InMemoryNotetakerStore {
   readonly users = new Map<number, InMemoryUser>();
   readonly teams = new Map<number, string>();
   readonly organizationIds = new Set<number>();
+  readonly userOrganizationIds = new Map<number, number>();
+  // Active calendar meeting participants by booking id.
+  readonly calendarParticipantUserIds = new Map<number, number[]>();
   readonly sessions = new Map<string, NotetakerSessionRecord>();
   readonly transcripts = new Map<string, NotetakerTranscriptRecord>();
   readonly passages = new Map<string, Map<number, NotetakerPassageRecord>>();
@@ -592,6 +595,72 @@ export class InMemoryBookingNotetakerRepository implements IBookingNotetakerRepo
     });
     this.store.bookingCreatedAt.set(id, new Date());
     return { id, uid: data.uid };
+  }
+
+  // The seeds keep no reference links, so the booking's location stands in for them.
+  async existsByMeetingUrlsAndEventTypeIds(params: {
+    meetingUrls: string[];
+    eventTypeIds: number[];
+  }): Promise<boolean> {
+    return Array.from(this.store.bookings.values()).some(
+      (booking) =>
+        booking.eventTypeId !== null &&
+        params.eventTypeIds.includes(booking.eventTypeId) &&
+        booking.location !== null &&
+        params.meetingUrls.includes(booking.location)
+    );
+  }
+
+  async existsByMeetingAndOrganizationIds(params: {
+    bookingId: number;
+    meetingUrls: string[];
+    startTime: Date;
+    endTime: Date;
+    organizationIds: number[];
+  }): Promise<boolean> {
+    const { bookingId, meetingUrls, startTime, endTime, organizationIds } = params;
+    const inOrganizations = (userId: number | null) => {
+      const organizationId = userId === null ? undefined : this.store.userOrganizationIds.get(userId);
+      return organizationId !== undefined && organizationIds.includes(organizationId);
+    };
+    for (const booking of Array.from(this.store.bookings.values())) {
+      const sharesMeeting =
+        booking.status !== "CANCELLED" &&
+        booking.status !== "REJECTED" &&
+        booking.startTime < endTime &&
+        booking.endTime > startTime &&
+        [booking.location, ...booking.references.map((reference) => reference.meetingUrl)].some(
+          (url) => url !== null && meetingUrls.includes(url)
+        );
+      if (booking.id !== bookingId && !sharesMeeting) continue;
+      if (inOrganizations(booking.userId)) return true;
+      if ((this.store.calendarParticipantUserIds.get(booking.id) ?? []).some(inOrganizations)) return true;
+      if (
+        booking.eventTypeId !== null &&
+        (await this.isEventTypeInOrganizations({ eventTypeId: booking.eventTypeId, organizationIds }))
+      ) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  async isEventTypeInOrganizations(params: {
+    eventTypeId: number;
+    organizationIds: number[];
+  }): Promise<boolean> {
+    const eventType = this.store.eventTypes.get(params.eventTypeId);
+    if (!eventType) return false;
+    const ownerOrganizationId =
+      eventType.userId === null ? undefined : this.store.userOrganizationIds.get(eventType.userId);
+    return [ownerOrganizationId, eventType.teamId, eventType.organizationId].some(
+      (id) => typeof id === "number" && params.organizationIds.includes(id)
+    );
+  }
+
+  async findHostOrganizationId(bookingId: number): Promise<number | null> {
+    const userId = this.store.bookings.get(bookingId)?.userId ?? null;
+    return userId === null ? null : (this.store.userOrganizationIds.get(userId) ?? null);
   }
 
   async countAdHocByUserIdSince(params: { userId: number; since: Date }): Promise<number> {

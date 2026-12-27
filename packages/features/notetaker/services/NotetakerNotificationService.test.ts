@@ -16,6 +16,7 @@ import { ErrorCode } from "@calcom/lib/errorCodes";
 import { ErrorWithCode } from "@calcom/lib/errors";
 import { createInstance, type TFunction } from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getNotetakerConfig } from "../lib/config";
 import type { INotetakerUserLookup, NotetakerUserRecord } from "../lib/userLookup";
 import type {
   BookingNotetakerRecord,
@@ -77,6 +78,7 @@ const NOTICE_INPUT_FIELDS: string[] = [
   "locale",
   "logoHref",
   "organizationId",
+  "recordedMedia",
   "t",
   "timeZone",
   "to",
@@ -280,7 +282,7 @@ describe("NotetakerNotificationService", () => {
       calendarMeetingRepository,
       organizationUrlService,
       logger,
-      config: { admitPromptEmailsEnabled: true },
+      config: { ...getNotetakerConfig({}), admitPromptEmailsEnabled: true },
     });
     repositories.store.addBooking(buildBooking());
   });
@@ -930,6 +932,42 @@ describe("NotetakerNotificationService", () => {
         expect(input.isPending).toBe(false);
         expect(input.to).toEqual({ email: ANN, name: "Guest Person" });
         expect(Object.keys(input).sort()).toEqual(NOTICE_INPUT_FIELDS);
+        expect(input.recordedMedia).toBe("NONE");
+      });
+
+      it.each([
+        [[10], [], "AUDIO"],
+        [[11], [], "AUDIO_AND_VIDEO"],
+        [[], [3], "AUDIO"],
+        [[], [2], "AUDIO_AND_VIDEO"],
+      ])("names what is recorded when event types %j and organizations %j are audio only", async (audioOnlyEventTypeIds, audioOnlyOrganizationIds, media) => {
+        repositories.store.userOrganizationIds.set(ORGANIZER_ID, 3);
+        setAttendees([buildAttendee(ANN)]);
+        service = new NotetakerNotificationService({
+          bookingNotetakerRepository: repositories.bookingNotetakerRepository,
+          activityRepository: repositories.activityRepository,
+          sessionRepository: repositories.sessionRepository,
+          transcriptRepository: repositories.transcriptRepository,
+          summaryRepository: repositories.summaryRepository,
+          userRepository: userLookup,
+          calendarMeetingRepository,
+          organizationUrlService,
+          logger,
+          config: {
+            ...getNotetakerConfig({}),
+            botProvider: "RECALL",
+            recallRecording: {
+              retentionHours: 168,
+              video: true,
+              audioOnlyEventTypeIds,
+              audioOnlyOrganizationIds,
+            },
+          },
+        });
+
+        await sendNotice();
+
+        expect(noticeMock.mock.calls[0][0].recordedMedia).toBe(media);
       });
 
       it("falls back to the app name when the booking has no organizer", async () => {
@@ -1198,7 +1236,7 @@ describe("NotetakerNotificationService", () => {
           calendarMeetingRepository,
           organizationUrlService,
           logger,
-          config: { admitPromptEmailsEnabled: false },
+          config: { ...getNotetakerConfig({}), admitPromptEmailsEnabled: false },
         });
         userLookup.users = [buildUser(1), buildUser(2)];
         await seedEnabled(1);
@@ -2402,7 +2440,7 @@ describe("NotetakerNotificationService", () => {
           userRepository: userLookup,
           calendarMeetingRepository,
           logger,
-          config: { admitPromptEmailsEnabled: true },
+          config: { ...getNotetakerConfig({}), admitPromptEmailsEnabled: true },
         });
         await seedSession();
 
@@ -2590,6 +2628,65 @@ describe("NotetakerNotificationService", () => {
         expect(input.notetakerUrl).toBe(ORG_NOTETAKER_URL);
         expect(input.logoHref).toBe(ORG_URL);
         expect(input.organizationId).toBe(ORGANIZATION_ID);
+      });
+    });
+
+    describe("attendee email sender on a personal event type", () => {
+      const OPTED_IN_ID = 3;
+
+      function createService(attendeeEmailHostSenderOrganizationIds: number[]): NotetakerNotificationService {
+        return new NotetakerNotificationService({
+          ...service["deps"],
+          config: { ...service["deps"].config, attendeeEmailHostSenderOrganizationIds },
+        });
+      }
+
+      beforeEach(async () => {
+        await seedChoice();
+        await seedReadySession();
+        await repositories.bookingNotetakerRepository.createSharingGrant({
+          bookingId: BOOKING_ID,
+          grantedByUserId: null,
+        });
+        setAttendees([{ email: ANN, name: "Ann", locale: "en", timeZone: "UTC" }]);
+      });
+
+      async function sentOrganizationIds(optedInIds: number[]): Promise<(number | null | undefined)[]> {
+        const configured = createService(optedInIds);
+        await configured.send({ kind: "ATTENDEE_NOTICE", bookingId: BOOKING_ID, sessionId: null });
+        await configured.send({ kind: "SHARED_WITH_ATTENDEES", bookingId: BOOKING_ID, sessionId: null });
+        return [noticeMock.mock.calls[0][0].organizationId, sharedMock.mock.calls[0][0].organizationId];
+      }
+
+      it("uses the host's organization when it opted in", async () => {
+        repositories.store.userOrganizationIds.set(ORGANIZER_ID, OPTED_IN_ID);
+
+        expect(await sentOrganizationIds([OPTED_IN_ID])).toEqual([OPTED_IN_ID, OPTED_IN_ID]);
+      });
+
+      it.each([
+        ["another organization", 2],
+        ["no organization", null],
+      ])("keeps the default sender for a host in %s", async (_label, organizationId) => {
+        if (organizationId !== null) repositories.store.userOrganizationIds.set(ORGANIZER_ID, organizationId);
+
+        expect(await sentOrganizationIds([OPTED_IN_ID])).toEqual([null, null]);
+      });
+
+      it("keeps the default sender and looks nothing up when no organization opted in", async () => {
+        repositories.store.userOrganizationIds.set(ORGANIZER_ID, OPTED_IN_ID);
+        const lookup = vi.spyOn(repositories.bookingNotetakerRepository, "findHostOrganizationId");
+
+        expect(await sentOrganizationIds([])).toEqual([null, null]);
+        expect(lookup).not.toHaveBeenCalled();
+      });
+
+      it("keeps the organization of a team booking", async () => {
+        repositories.store.userOrganizationIds.set(ORGANIZER_ID, OPTED_IN_ID);
+        repositories.store.addBooking(buildBooking({ organizationId: ORGANIZATION_ID }));
+        await seedChoice();
+
+        expect(await sentOrganizationIds([OPTED_IN_ID])).toEqual([ORGANIZATION_ID, ORGANIZATION_ID]);
       });
     });
 

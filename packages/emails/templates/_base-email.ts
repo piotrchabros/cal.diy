@@ -34,12 +34,18 @@ export default class BaseEmail {
     return null;
   }
 
+  // Emails whose caller records the send as done override this, so an undelivered email rejects instead of being only logged.
+  protected mustBeDelivered(): boolean {
+    return false;
+  }
+
   public async sendEmail() {
     const featuresRepository = new FeaturesRepository(prisma);
     const emailsDisabled = await featuresRepository.checkIfFeatureIsEnabledGlobally("emails");
     /** If email kill switch exists and is active, we prevent emails being sent. */
     if (emailsDisabled) {
       console.warn("Skipped Sending Email due to active Kill Switch");
+      if (this.mustBeDelivered()) throw new Error(`${this.name}: not sent, emails are disabled`);
       return new Promise((r) => r("Skipped Sending Email due to active Kill Switch"));
     }
 
@@ -86,7 +92,11 @@ export default class BaseEmail {
       defaultTransport: this.getMailerOptions().transport,
       logName: this.name,
       onTransportError: (error) => this.printNodeMailerError(error),
-    }).catch((e) => this.logSendError(payloadWithUnEscapedSubject, e));
+    }).catch((e) => {
+      this.logSendError(payloadWithUnEscapedSubject, e);
+      // The transport error is already logged; it is not passed on because it can echo the recipient's address.
+      if (this.mustBeDelivered()) throw new Error(`${this.name}: delivery failed`);
+    });
     return new Promise((resolve) => resolve("send mail async"));
   }
   private logSendError(payload: Record<string, unknown>, error: unknown) {

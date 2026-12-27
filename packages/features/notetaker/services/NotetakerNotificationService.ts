@@ -15,7 +15,9 @@ import { ErrorWithCode } from "@calcom/lib/errors";
 import { z } from "zod";
 import { isCalendarMeetingBookingMetadata } from "../lib/calendarMeeting";
 import type { NotetakerConfig } from "../lib/config";
+import { getNotetakerRecordedMedia } from "../lib/config";
 import { getNotetakerHostName } from "../lib/hostName";
+import { resolveNotetakerVideoRecorded } from "../lib/recordingPolicy";
 import type { NotetakerSendNotificationPayload } from "../lib/tasker/types";
 import type { INotetakerUserLookup, NotetakerUserRecord } from "../lib/userLookup";
 import type {
@@ -61,7 +63,14 @@ export interface INotetakerNotificationServiceDeps {
   calendarMeetingRepository: Pick<INotetakerCalendarMeetingRepository, "listActiveParticipantUserIds">;
   organizationUrlService: Pick<OrganizationUrlService, "getBaseUrl" | "getBaseUrlForUser">;
   logger: ISimpleLogger;
-  config: Pick<NotetakerConfig, "admitPromptEmailsEnabled">;
+  config: Pick<
+    NotetakerConfig,
+    | "admitPromptEmailsEnabled"
+    | "attendeeEmailHostSenderOrganizationIds"
+    | "botProvider"
+    | "enabledPlatforms"
+    | "recallRecording"
+  >;
 }
 
 // Log lines and error messages in this file carry ids and codes only: never an email
@@ -517,6 +526,11 @@ export class NotetakerNotificationService {
     const hostName = getNotetakerHostName(booking.organizer);
     const isPending = booking.status !== "ACCEPTED";
     const baseUrl = await this.getBookingBaseUrl(booking);
+    const senderOrganizationId = await this.getAttendeeEmailOrganizationId(booking);
+    const recordedMedia = getNotetakerRecordedMedia(
+      this.deps.config,
+      await resolveNotetakerVideoRecorded({ booking, config: this.deps.config, bookingNotetakerRepository })
+    );
 
     // Sent whatever the event type's email settings are, because it is a transparency notice.
     const sentEmails: string[] = [];
@@ -535,8 +549,9 @@ export class NotetakerNotificationService {
           bookingStartTime: booking.startTime,
           hostName,
           isPending,
+          recordedMedia,
           logoHref: baseUrl,
-          organizationId: booking.organizationId,
+          organizationId: senderOrganizationId,
         });
         sentEmails.push(attendee.email);
       } catch (error) {
@@ -608,6 +623,7 @@ export class NotetakerNotificationService {
     }
 
     const baseUrl = await this.getBookingBaseUrl(booking);
+    const senderOrganizationId = await this.getAttendeeEmailOrganizationId(booking);
     const notetakerUrl = `${baseUrl}/booking/${booking.uid}/notetaker`;
     let failureCount = 0;
     for (let i = 0; i < attendees.length; i++) {
@@ -625,7 +641,7 @@ export class NotetakerNotificationService {
           sharedByName,
           notetakerUrl,
           logoHref: baseUrl,
-          organizationId: booking.organizationId,
+          organizationId: senderOrganizationId,
         });
       } catch (error) {
         failureCount++;
@@ -641,6 +657,18 @@ export class NotetakerNotificationService {
         `NotetakerNotificationService: SHARED_WITH_ATTENDEES for booking ${bookingId} failed for ${failureCount} of ${attendees.length} recipients`
       );
     }
+  }
+
+  // Host emails find the sender through the recipient's own account. An attendee has none, so on a personal
+  // event type the host's organization is looked up, for the organizations that opted in.
+  private async getAttendeeEmailOrganizationId(booking: NotetakerBookingContext): Promise<number | null> {
+    if (booking.organizationId !== null) return booking.organizationId;
+
+    const optedInIds = this.deps.config.attendeeEmailHostSenderOrganizationIds;
+    if (optedInIds.length === 0) return null;
+
+    const hostOrganizationId = await this.deps.bookingNotetakerRepository.findHostOrganizationId(booking.id);
+    return hostOrganizationId !== null && optedInIds.includes(hostOrganizationId) ? hostOrganizationId : null;
   }
 
   // A personal event type has no organization of its own, so the organizer's organization stands in.

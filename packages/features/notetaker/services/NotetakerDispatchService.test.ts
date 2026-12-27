@@ -146,6 +146,20 @@ class RecordingTasker implements INotetakerTasker {
   }
 }
 
+function joinRecorder(): {
+  gateway: INotetakerBotGateway;
+  joins: Parameters<INotetakerBotGateway["requestJoin"]>[];
+} {
+  const joins: Parameters<INotetakerBotGateway["requestJoin"]>[] = [];
+  const gateway = createStubGateway({
+    requestJoin: async (...args) => {
+      joins.push(args);
+      return { externalRef: `stub-ref-${args[0].sessionId}` };
+    },
+  });
+  return { gateway, joins };
+}
+
 async function captureError(promise: Promise<unknown>): Promise<ErrorWithCode> {
   try {
     await promise;
@@ -796,6 +810,95 @@ describe("NotetakerDispatchService", () => {
       expect(onlySession().displayName).toBe(displayName);
     });
 
+    it.each([
+      [true, "notetaker_media_audio_and_video"],
+      [false, "notetaker_media_audio"],
+    ])("tells the participants what Recall records when video is %s", async (video, mediaKey) => {
+      await seedArmed();
+      const gateway = fake();
+
+      await buildService(fakeBinding(gateway), {
+        ...config,
+        botProvider: "RECALL",
+        recallRecording: {
+          retentionHours: 168,
+          video,
+          audioOnlyEventTypeIds: [],
+          audioOnlyOrganizationIds: [],
+        },
+      }).dispatchDue();
+      await settle(gateway);
+
+      const { noticeMessage } = gateway.joinRequests[0];
+      expect(noticeMessage).toContain("en:notetaker_meeting_notice_recorded:");
+      expect(noticeMessage).toContain(`en:${mediaKey}`);
+    });
+
+    describe("event types recorded without video", () => {
+      const AUDIO_ONLY_ID = 77;
+      const audioOnlyConfig: NotetakerConfig = {
+        ...config,
+        botProvider: "RECALL",
+        recallRecording: {
+          retentionHours: 168,
+          video: true,
+          audioOnlyEventTypeIds: [AUDIO_ONLY_ID],
+          audioOnlyOrganizationIds: [],
+        },
+      };
+
+      it.each([
+        [AUDIO_ONLY_ID, false, "en:notetaker_media_audio"],
+        [10, true, "en:notetaker_media_audio_and_video"],
+      ])("joins event type %s with video %s and says so", async (eventTypeId, recordVideo, media) => {
+        await seedArmed({ eventTypeId });
+        const { gateway, joins } = joinRecorder();
+
+        await buildService(fakeBinding(gateway), audioOnlyConfig).dispatchDue();
+
+        expect(joins[0][1]).toMatchObject({ recordVideo });
+        expect(joins[0][0].noticeMessage).toContain(media);
+        expect(joins[0][0].noticeMessage?.includes("audio_and_video")).toBe(recordVideo);
+      });
+    });
+
+    describe("organizations recorded without video", () => {
+      const organizationConfig: NotetakerConfig = {
+        ...config,
+        botProvider: "RECALL",
+        recallRecording: {
+          retentionHours: 168,
+          video: true,
+          audioOnlyEventTypeIds: [],
+          audioOnlyOrganizationIds: [3],
+        },
+      };
+
+      it.each([
+        ["owned by the organization", 3, null, false],
+        ["owned by another organization with a participant of this one", 6, 3, false],
+        ["of another organization", 2, null, true],
+      ])("joins a calendar meeting %s with matching video and notice", async (_label, ownerOrg, participantOrg, recordVideo) => {
+        const bookingId = await seedArmed({
+          userId: 500,
+          eventTypeId: null,
+          organizer: { id: 500, name: "Piotr", email: "owner@example.com", locale: "pl" },
+        });
+        repositories.store.userOrganizationIds.set(500, ownerOrg);
+        if (participantOrg !== null) {
+          repositories.store.userOrganizationIds.set(501, participantOrg);
+          repositories.store.calendarParticipantUserIds.set(bookingId, [500, 501]);
+        }
+        const { gateway, joins } = joinRecorder();
+
+        await buildService(fakeBinding(gateway), organizationConfig).dispatchDue();
+
+        expect(joins[0][1]).toMatchObject({ recordVideo });
+        expect(joins[0][0].noticeMessage).toContain("pl:notetaker_media_audio");
+        expect(joins[0][0].noticeMessage?.includes("audio_and_video")).toBe(recordVideo);
+      });
+    });
+
     describe("colleague sharing disclosure", () => {
       const EXPECTED_SHARED_NOTICE = `en:notetaker_meeting_notice_shared:${JSON.stringify({ hostName: "Organizer" })}`;
 
@@ -1190,20 +1293,6 @@ describe("NotetakerDispatchService", () => {
       return { organizationId: ORGANIZATION_ID, botName: null, botImageUpdatedAt: null, ...overrides };
     }
 
-    function joinRecorder(): {
-      gateway: INotetakerBotGateway;
-      joins: Parameters<INotetakerBotGateway["requestJoin"]>[];
-    } {
-      const joins: Parameters<INotetakerBotGateway["requestJoin"]>[] = [];
-      const gateway = createStubGateway({
-        requestJoin: async (...args) => {
-          joins.push(args);
-          return { externalRef: `stub-ref-${args[0].sessionId}` };
-        },
-      });
-      return { gateway, joins };
-    }
-
     it("prefers the organization's bot name over the configured one", async () => {
       await seedArmed();
       organizationSettingsRepository.findByUserId.mockResolvedValue(orgSettings({ botName: "Acme Bot" }));
@@ -1249,7 +1338,10 @@ describe("NotetakerDispatchService", () => {
       expect(organizationSettingsRepository.findBotImageByOrganizationId).toHaveBeenCalledWith(
         ORGANIZATION_ID
       );
-      expect(joins[0][1]).toEqual({ avatar: { kind: "jpeg", base64: BOT_IMAGE } });
+      expect(joins[0][1]).toEqual({
+        avatar: { kind: "jpeg", base64: BOT_IMAGE },
+        recordVideo: true,
+      });
     });
 
     it("does not read the bot image when the organization has never stored one", async () => {
@@ -1260,7 +1352,7 @@ describe("NotetakerDispatchService", () => {
       await buildService(fakeBinding(gateway)).dispatchDue();
 
       expect(organizationSettingsRepository.findBotImageByOrganizationId).not.toHaveBeenCalled();
-      expect(joins[0][1]).toEqual({ avatar: null });
+      expect(joins[0][1]).toEqual({ avatar: null, recordVideo: true });
     });
 
     it("still dispatches with the default name and no image when the settings lookup throws", async () => {
@@ -1272,7 +1364,7 @@ describe("NotetakerDispatchService", () => {
 
       expect(onlySession()).toMatchObject({ status: "SCHEDULED", displayName: EXPECTED_DISPLAY_NAME });
       expect(joins).toHaveLength(1);
-      expect(joins[0][1]).toEqual({ avatar: null });
+      expect(joins[0][1]).toEqual({ avatar: null, recordVideo: true });
       expect(logger.warn).toHaveBeenCalledWith(
         "Notetaker organization settings lookup failed; the default bot name is used",
         expect.objectContaining({ bookingId: BOOKING_ID, message: "db down" })
@@ -1291,7 +1383,7 @@ describe("NotetakerDispatchService", () => {
 
       expect(joins).toHaveLength(1);
       expect(joins[0][0].displayName).toBe("Acme Bot");
-      expect(joins[0][1]).toEqual({ avatar: null });
+      expect(joins[0][1]).toEqual({ avatar: null, recordVideo: true });
     });
 
     it("falls back to the booking's organization when the booking has no user", async () => {

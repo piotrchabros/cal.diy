@@ -57,6 +57,12 @@ function buildConfig(): NotetakerConfig {
     googleAccountEmail: null,
     botName: null,
     recall: null,
+    recallRecording: {
+      retentionHours: 168,
+      video: true,
+      audioOnlyEventTypeIds: [],
+      audioOnlyOrganizationIds: [],
+    },
   };
 }
 
@@ -126,6 +132,7 @@ describe("notetakerDisclosureHandler", () => {
     expect(Object.keys(result).sort()).toEqual([
       "enabledByDefault",
       "onBehalfOf",
+      "recordedMedia",
       "sharedWithColleagues",
       "supportedLocationTypes",
     ]);
@@ -142,6 +149,7 @@ describe("notetakerDisclosureHandler", () => {
       onBehalfOf: "Organizer",
       sharedWithColleagues: false,
       supportedLocationTypes: [MeetLocationType],
+      recordedMedia: "NONE",
     });
   });
 
@@ -151,6 +159,7 @@ describe("notetakerDisclosureHandler", () => {
       onBehalfOf: "Organizer",
       sharedWithColleagues: false,
       supportedLocationTypes: [MeetLocationType],
+      recordedMedia: "NONE",
     });
   });
 

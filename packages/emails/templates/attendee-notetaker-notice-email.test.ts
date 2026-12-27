@@ -23,6 +23,13 @@ const RESOURCES = {
   notetaker_attendee_notice_email_body: "BODY-LINE {{hostName}} - {{title}} on {{date}}",
   notetaker_attendee_notice_email_body_pending: "PENDING-LINE {{hostName}} {{title}} on {{date}}",
   notetaker_attendee_notice_email_how_to_object: "OBJECT-LINE {{hostName}}",
+  notetaker_attendee_notice_email_subject_recorded: "REC-SUBJECT {{title}}",
+  notetaker_attendee_notice_email_title_recorded: "REC-TITLE",
+  notetaker_attendee_notice_email_body_recorded: "REC-BODY {{hostName}} {{media}} {{title}} {{date}}",
+  notetaker_attendee_notice_email_body_recorded_pending: "REC-PENDING {{media}} {{date}}",
+  notetaker_attendee_notice_email_how_to_object_recorded: "REC-OBJECT {{hostName}}",
+  notetaker_media_audio: "ONLY-AUDIO",
+  notetaker_media_audio_and_video: "AUDIO-VIDEO",
   hi_user_name: "GREETING {{name}}",
   happy_scheduling: "HAPPY-SCHEDULING",
   the_calcom_team: "TEAM-SIGNATURE {{companyName}}",
@@ -93,6 +100,23 @@ describe("AttendeeNotetakerNoticeEmail", () => {
       expect(body).toContain("PENDING-LINE Host Person");
       expect(body).not.toContain("BODY-LINE");
     }
+  });
+
+  it.each([
+    ["AUDIO", "ONLY-AUDIO"],
+    ["AUDIO_AND_VIDEO", "AUDIO-VIDEO"],
+  ] as const)("names the recording when the bot stores %s", async (recordedMedia, media) => {
+    const { payload, html, text } = await render({ recordedMedia });
+
+    expect(payload.subject).toBe("REC-SUBJECT Planning call");
+    for (const body of [html, text]) {
+      expect(body).toContain("REC-TITLE");
+      expect(body).toContain(`REC-BODY Host Person ${media}`);
+      expect(body).toContain("REC-OBJECT Host Person");
+      expect(body).not.toContain("OBJECT-LINE");
+    }
+    const pending = await render({ recordedMedia, isPending: true });
+    expect(pending.text).toContain(`REC-PENDING ${media}`);
   });
 
   it("formats the booking date in the recipient time zone", async () => {
