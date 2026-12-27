@@ -15,6 +15,7 @@ import { ErrorWithCode } from "@calcom/lib/errors";
 import { z } from "zod";
 import { isCalendarMeetingBookingMetadata } from "../lib/calendarMeeting";
 import type { NotetakerConfig } from "../lib/config";
+import { getNotetakerRecordedMedia } from "../lib/config";
 import { getNotetakerHostName } from "../lib/hostName";
 import type { NotetakerSendNotificationPayload } from "../lib/tasker/types";
 import type { INotetakerUserLookup, NotetakerUserRecord } from "../lib/userLookup";
@@ -61,7 +62,7 @@ export interface INotetakerNotificationServiceDeps {
   calendarMeetingRepository: Pick<INotetakerCalendarMeetingRepository, "listActiveParticipantUserIds">;
   organizationUrlService: Pick<OrganizationUrlService, "getBaseUrl" | "getBaseUrlForUser">;
   logger: ISimpleLogger;
-  config: Pick<NotetakerConfig, "admitPromptEmailsEnabled">;
+  config: Pick<NotetakerConfig, "admitPromptEmailsEnabled" | "botProvider" | "recallRecording">;
 }
 
 // Log lines and error messages in this file carry ids and codes only: never an email
@@ -535,6 +536,7 @@ export class NotetakerNotificationService {
           bookingStartTime: booking.startTime,
           hostName,
           isPending,
+          recordedMedia: getNotetakerRecordedMedia(this.deps.config),
           logoHref: baseUrl,
           organizationId: booking.organizationId,
         });

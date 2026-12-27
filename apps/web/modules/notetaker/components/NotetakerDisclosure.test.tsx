@@ -81,6 +81,21 @@ describe("NotetakerDisclosure", () => {
     );
   });
 
+  it.each([
+    [false, "notetaker_disclosure_recorded"],
+    [true, "notetaker_disclosure_recorded_shared"],
+  ])("names the recorded media when sharedWithColleagues is %s", (sharedWithColleagues, key) => {
+    renderDisclosure(buildDisclosure({ sharedWithColleagues, recordedMedia: "AUDIO_AND_VIDEO" }));
+
+    expect(screen.getByTestId(DISCLOSURE_ID)).toHaveTextContent(
+      `${key}:${JSON.stringify({
+        host: "Ada",
+        media: "notetaker_media_audio_and_video",
+        interpolation: { escapeValue: false },
+      })}`
+    );
+  });
+
   it.each([[false], [undefined]])("keeps the plain wording when sharedWithColleagues is %s", (shared) => {
     renderDisclosure(buildDisclosure({ sharedWithColleagues: shared }));
 

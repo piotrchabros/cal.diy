@@ -1,5 +1,9 @@
 import process from "node:process";
-import type { NotetakerBotProviderDto, NotetakerPlatformDto } from "@calcom/lib/dto/NotetakerStateDto";
+import type {
+  NotetakerBotProviderDto,
+  NotetakerPlatformDto,
+  NotetakerRecordedMediaDto,
+} from "@calcom/lib/dto/NotetakerStateDto";
 import { ErrorWithCode } from "@calcom/lib/errors";
 import { z } from "zod";
 
@@ -19,6 +23,13 @@ type NotetakerFakeScenario =
 const RECALL_REGIONS = ["us-east-1", "us-west-2", "eu-central-1", "ap-northeast-1"] as const;
 type RecallRegion = (typeof RECALL_REGIONS)[number];
 type NotetakerRecallConfig = { apiKey: string; region: RecallRegion; webhookSecret: string };
+
+type NotetakerRecallRecordingPolicy = {
+  // Hours Recall keeps a finished recording; null sends no retention, so the Recall account default applies
+  retentionHours: number | null;
+  // false makes Recall capture audio only
+  video: boolean;
+};
 
 type NotetakerAgentSpeechProvider = "NONE" | "DEEPGRAM" | "RECALLAI_EN";
 
@@ -59,6 +70,7 @@ type NotetakerConfig = {
   admitPromptEmailsEnabled: boolean;
   // null means neither RECALL_API_KEY nor RECALL_WEBHOOK_VERIFICATION_SECRET is set
   recall: NotetakerRecallConfig | null;
+  recallRecording: NotetakerRecallRecordingPolicy;
   // Off unless explicitly enabled; isNotetakerAgentUsable decides whether it can actually run
   agent: {
     enabled: boolean;
@@ -91,6 +103,9 @@ const DEFAULT_AGENT_FAST_MODEL = "claude-haiku-4-5";
 const DEFAULT_AGENT_ACK_DELAY_MS = 900;
 const DEFAULT_AGENT_VOICE_ID = "JBFqnCBsd6RMkjVDRZzb";
 const DEFAULT_AGENT_TTS_MODEL = "eleven_flash_v2_5";
+const DEFAULT_RECALL_RETENTION_HOURS = 168;
+// The transcript is made from the recording after the meeting, so a shorter window could delete it too early.
+const MIN_RECALL_RETENTION_HOURS = 24;
 const DEFAULT_PLATFORMS: NotetakerPlatformDto[] = ["GOOGLE_MEET"];
 
 const PLATFORMS = ["GOOGLE_MEET", "MICROSOFT_TEAMS"] as const satisfies readonly NotetakerPlatformDto[];
@@ -127,6 +142,13 @@ const limitSchema = (fallback: number) =>
     .regex(/^\d+$/, "must be a non-negative integer")
     .optional()
     .transform((value) => (value === undefined ? fallback : Number.parseInt(value, 10)));
+
+const recallRetentionSchema = limitSchema(DEFAULT_RECALL_RETENTION_HOURS)
+  .refine(
+    (hours) => hours === 0 || hours >= MIN_RECALL_RETENTION_HOURS,
+    `must be 0 (Recall account default) or at least ${MIN_RECALL_RETENTION_HOURS}`
+  )
+  .transform((hours) => (hours === 0 ? null : hours));
 
 const platformsSchema = z
   .string()
@@ -252,6 +274,12 @@ const configObjectSchema = z.object({
     .enum(RECALL_REGIONS, { errorMap: () => ({ message: `must be one of ${RECALL_REGIONS.join(", ")}` }) })
     .default("eu-central-1"),
   RECALL_WEBHOOK_VERIFICATION_SECRET: recallWebhookSecretSchema,
+  NOTETAKER_RECALL_RETENTION_HOURS: recallRetentionSchema,
+  // Strict on purpose: a typo must not silently keep recording video after someone meant to turn it off.
+  NOTETAKER_RECALL_RECORD_VIDEO: z
+    .enum(["0", "1", "false", "true"])
+    .optional()
+    .transform((value) => value === undefined || value === "1" || value === "true"),
   NOTETAKER_AGENT_ENABLED: z
     .enum(["0", "1", "false", "true", ""])
     .optional()
@@ -375,6 +403,10 @@ function getNotetakerConfig(env: NodeJS.ProcessEnv = process.env): NotetakerConf
             webhookSecret: parsed.RECALL_WEBHOOK_VERIFICATION_SECRET,
           }
         : null,
+    recallRecording: {
+      retentionHours: parsed.NOTETAKER_RECALL_RETENTION_HOURS,
+      video: parsed.NOTETAKER_RECALL_RECORD_VIDEO,
+    },
     agent: {
       enabled: parsed.NOTETAKER_AGENT_ENABLED,
       model: parsed.NOTETAKER_AGENT_MODEL,
@@ -413,6 +445,14 @@ function isNotetakerBotProviderUsable(
     case "SELF_HOSTED":
       return config.botUrl !== null && config.botSecret !== null;
   }
+}
+
+// What the bot provider stores beyond the transcript. The self-hosted and fake bots keep no media.
+function getNotetakerRecordedMedia(
+  config: Pick<NotetakerConfig, "botProvider" | "recallRecording">
+): NotetakerRecordedMediaDto {
+  if (config.botProvider !== "RECALL") return "NONE";
+  return config.recallRecording.video ? "AUDIO_AND_VIDEO" : "AUDIO";
 }
 
 // A misconfigured agent is reported as unusable rather than thrown at startup, so it never blocks plain note-taking.
@@ -465,11 +505,13 @@ export type {
   NotetakerConfig,
   NotetakerFakeScenario,
   NotetakerRecallConfig,
+  NotetakerRecallRecordingPolicy,
   NotetakerSummaryGeneratorKind,
   RecallRegion,
 };
 export {
   getNotetakerConfig,
+  getNotetakerRecordedMedia,
   getNotetakerSummaryGeneratorKind,
   isNotetakerAgentBrowserUsable,
   isNotetakerAgentUsable,

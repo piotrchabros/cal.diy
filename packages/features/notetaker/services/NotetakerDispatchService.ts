@@ -12,9 +12,10 @@ import type {
 import { getNotetakerBotGatewayFailure } from "../bot/INotetakerBotGateway";
 import { parseAdHocMeetingUrl } from "../lib/adHocMeeting";
 import type { NotetakerConfig } from "../lib/config";
-import { NOTETAKER_SWEEP_BATCH_SIZE } from "../lib/config";
+import { getNotetakerRecordedMedia, NOTETAKER_SWEEP_BATCH_SIZE } from "../lib/config";
 import { getBookingNotetakerEligibility, resolveMeetingLink } from "../lib/eligibility";
 import { getNotetakerHostName } from "../lib/hostName";
+import { getNotetakerRecordedMediaKey } from "../lib/recordingNotice";
 import { getProcessingOutcomeReason, NOTETAKER_LIVE_SESSION_STATUSES } from "../lib/sessionStateMachine";
 import type { INotetakerTasker } from "../lib/tasker/types";
 import type { INotetakerUserLookup } from "../lib/userLookup";
@@ -773,12 +774,7 @@ export class NotetakerDispatchService {
         platform,
         meetingUrl,
         displayName,
-        noticeMessage: t(
-          sharedWithColleagues ? "notetaker_meeting_notice_shared" : "notetaker_meeting_notice",
-          {
-            hostName,
-          }
-        ),
+        noticeMessage: this.getMeetingNotice(t, hostName, sharedWithColleagues),
         scheduledStartAt: booking.startTime.toISOString(),
         callbackUrl: `${WEBAPP_URL}/api/notetaker/events`,
         limits: {
@@ -789,6 +785,23 @@ export class NotetakerDispatchService {
         },
       },
     };
+  }
+
+  private getMeetingNotice(
+    t: Awaited<ReturnType<typeof getTranslation>>,
+    hostName: string,
+    sharedWithColleagues: boolean
+  ): string {
+    const mediaKey = getNotetakerRecordedMediaKey(getNotetakerRecordedMedia(this.deps.config));
+    if (mediaKey === null) {
+      return t(sharedWithColleagues ? "notetaker_meeting_notice_shared" : "notetaker_meeting_notice", {
+        hostName,
+      });
+    }
+    return t(
+      sharedWithColleagues ? "notetaker_meeting_notice_recorded_shared" : "notetaker_meeting_notice_recorded",
+      { hostName, media: t(mediaKey) }
+    );
   }
 
   private async disableUnsupported(booking: NotetakerBookingContext): Promise<void> {

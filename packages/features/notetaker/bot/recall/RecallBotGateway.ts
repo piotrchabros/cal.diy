@@ -5,7 +5,11 @@ import type {
   NotetakerBotStopReason,
 } from "@calcom/lib/notetaker/botContract";
 import { MEETING_AGENT_NAME } from "../../agent/meetingAgentText";
-import type { NotetakerAgentSpeechProvider, NotetakerConfig } from "../../lib/config";
+import type {
+  NotetakerAgentSpeechProvider,
+  NotetakerConfig,
+  NotetakerRecallRecordingPolicy,
+} from "../../lib/config";
 import {
   isNotetakerAgentBrowserUsable,
   isNotetakerAgentUsable,
@@ -121,6 +125,16 @@ export function buildRecallRecordingConfig(agent: RecallMeetingAgentOptions): Re
   }
 }
 
+// Empty when Recall should record and store by its account defaults.
+export function buildRecallStorageConfig(policy: NotetakerRecallRecordingPolicy): RecallRecordingConfig {
+  return {
+    ...(policy.retentionHours === null
+      ? {}
+      : { retention: { type: "timed" as const, hours: policy.retentionHours } }),
+    ...(policy.video ? {} : { video_mixed_mp4: null, audio_mixed_mp3: {} }),
+  };
+}
+
 // Recall only accepts output_audio calls from a bot created with automatic_audio_output, so a short
 // silent clip enables spoken replies without the bot making any sound on join.
 export function buildRecallAutomaticAudioOutput(): RecallAutomaticAudioOutput {
@@ -131,8 +145,13 @@ export function buildRecallCreateBotRequest(
   input: NotetakerBotJoinRequest,
   now: Date,
   avatar?: NotetakerBotAvatar | null,
-  agent?: RecallMeetingAgentOptions | null
+  agent?: RecallMeetingAgentOptions | null,
+  recording?: NotetakerRecallRecordingPolicy | null
 ): RecallCreateBotRequest {
+  const recordingConfig: RecallRecordingConfig = {
+    ...(recording ? buildRecallStorageConfig(recording) : {}),
+    ...(agent ? buildRecallRecordingConfig(agent) : {}),
+  };
   const scheduledStartMs = new Date(input.scheduledStartAt).getTime();
   const isScheduledJoin = scheduledStartMs > now.getTime() + IMMEDIATE_JOIN_MARGIN_MS;
   return {
@@ -163,7 +182,7 @@ export function buildRecallCreateBotRequest(
       everyone_left_timeout: { timeout: input.limits.aloneTimeoutSeconds },
       in_call_recording_timeout: input.limits.maxDurationSeconds,
     },
-    ...(agent ? { recording_config: buildRecallRecordingConfig(agent) } : {}),
+    ...(Object.keys(recordingConfig).length > 0 ? { recording_config: recordingConfig } : {}),
     ...(agent?.variant ? { variant: agent.variant } : {}),
   };
 }
@@ -194,17 +213,20 @@ export class RecallBotGateway implements INotetakerBotGateway {
   private readonly findExternalRef: (sessionId: string) => Promise<string | null>;
   private readonly now: () => Date;
   private readonly agent: RecallMeetingAgentOptions | null;
+  private readonly recording: NotetakerRecallRecordingPolicy | null;
 
   constructor(deps: {
     client: IRecallApiClient;
     findExternalRef: (sessionId: string) => Promise<string | null>;
     now?: () => Date;
     agent?: RecallMeetingAgentOptions | null;
+    recording?: NotetakerRecallRecordingPolicy | null;
   }) {
     this.client = deps.client;
     this.findExternalRef = deps.findExternalRef;
     this.now = deps.now ?? (() => new Date());
     this.agent = deps.agent ?? null;
+    this.recording = deps.recording ?? null;
   }
 
   async requestJoin(
@@ -233,7 +255,8 @@ export class RecallBotGateway implements INotetakerBotGateway {
   }
 
   // An image or a bad agent setup Recall cannot accept must never stop note-taking, so each optional
-  // part it rejects is dropped and the request retried without it.
+  // part it rejects is dropped and the request retried without it. The retention and video policy is never
+  // dropped: a meeting stored longer, or with more, than promised is worse than one without notes.
   private async createBotWithFallbacks(
     input: NotetakerBotJoinRequest,
     avatar: NotetakerBotAvatar | null
@@ -243,7 +266,7 @@ export class RecallBotGateway implements INotetakerBotGateway {
     for (let retries = 0; ; retries++) {
       try {
         return await this.client.createBot(
-          buildRecallCreateBotRequest(input, this.now(), currentAvatar, currentAgent)
+          buildRecallCreateBotRequest(input, this.now(), currentAvatar, currentAgent, this.recording)
         );
       } catch (error) {
         const info = getRecallApiErrorInfo(error);

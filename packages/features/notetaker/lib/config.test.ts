@@ -2,6 +2,7 @@ import { ErrorWithCode } from "@calcom/lib/errors";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   getNotetakerConfig,
+  getNotetakerRecordedMedia,
   getNotetakerSummaryGeneratorKind,
   isNotetakerAgentBrowserUsable,
   isNotetakerAgentUsable,
@@ -848,5 +849,45 @@ describe("isNotetakerAgentBrowserUsable", () => {
     ["AGENT_BROWSER_SECRET", "too-short"],
   ])("is false when %s is %j", (variable, value) => {
     expect(isNotetakerAgentBrowserUsable(configFor({ [variable]: value }))).toBe(false);
+  });
+});
+
+describe("getNotetakerConfig recall recording", () => {
+  it("deletes recordings after 7 days and keeps video by default", () => {
+    expect(getNotetakerConfig(env()).recallRecording).toEqual({ retentionHours: 168, video: true });
+  });
+
+  it("reads an explicit retention and video switch", () => {
+    expect(
+      getNotetakerConfig(
+        env({ NOTETAKER_RECALL_RETENTION_HOURS: "72", NOTETAKER_RECALL_RECORD_VIDEO: "false" })
+      ).recallRecording
+    ).toEqual({ retentionHours: 72, video: false });
+  });
+
+  it("treats 0 hours as the Recall account default", () => {
+    expect(
+      getNotetakerConfig(env({ NOTETAKER_RECALL_RETENTION_HOURS: "0" })).recallRecording.retentionHours
+    ).toBeNull();
+  });
+
+  it.each([
+    ["NOTETAKER_RECALL_RETENTION_HOURS", "23"],
+    ["NOTETAKER_RECALL_RETENTION_HOURS", "7d"],
+    ["NOTETAKER_RECALL_RECORD_VIDEO", "nope"],
+  ])("rejects %s=%s", (name, value) => {
+    expectConfigError({ [name]: value }, name);
+  });
+
+  it("names the stored media only for Recall", () => {
+    const { recallRecording } = getNotetakerConfig(env());
+    expect(getNotetakerRecordedMedia({ botProvider: "RECALL", recallRecording })).toBe("AUDIO_AND_VIDEO");
+    expect(
+      getNotetakerRecordedMedia({
+        botProvider: "RECALL",
+        recallRecording: { ...recallRecording, video: false },
+      })
+    ).toBe("AUDIO");
+    expect(getNotetakerRecordedMedia({ botProvider: "SELF_HOSTED", recallRecording })).toBe("NONE");
   });
 });

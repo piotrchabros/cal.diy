@@ -1,5 +1,6 @@
 "use client";
 
+import { getNotetakerRecordedMediaKey } from "@calcom/features/notetaker/lib/recordingNotice";
 import { APP_NAME } from "@calcom/lib/constants";
 import { useLocale } from "@calcom/lib/hooks/useLocale";
 import { trpc } from "@calcom/trpc/react";
@@ -38,14 +39,20 @@ export function NotetakerDisclosure({
   if (selectedLocationType === null) return null;
   if (!data.supportedLocationTypes.includes(selectedLocationType)) return null;
 
+  const sharedSuffix = data.sharedWithColleagues === true ? "_shared" : "";
+  const recordedMediaKey = getNotetakerRecordedMediaKey(data.recordedMedia);
+
   return (
     <div className="mb-4" data-testid="notetaker-disclosure">
       <Alert
         severity="info"
         message={t(
-          data.sharedWithColleagues === true ? "notetaker_disclosure_shared" : "notetaker_disclosure",
+          recordedMediaKey === null
+            ? `notetaker_disclosure${sharedSuffix}`
+            : `notetaker_disclosure_recorded${sharedSuffix}`,
           {
             host: data.onBehalfOf ?? APP_NAME,
+            ...(recordedMediaKey === null ? {} : { media: t(recordedMediaKey) }),
             interpolation: { escapeValue: false },
           }
         )}

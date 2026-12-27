@@ -796,6 +796,25 @@ describe("NotetakerDispatchService", () => {
       expect(onlySession().displayName).toBe(displayName);
     });
 
+    it.each([
+      [true, "notetaker_media_audio_and_video"],
+      [false, "notetaker_media_audio"],
+    ])("tells the participants what Recall records when video is %s", async (video, mediaKey) => {
+      await seedArmed();
+      const gateway = fake();
+
+      await buildService(fakeBinding(gateway), {
+        ...config,
+        botProvider: "RECALL",
+        recallRecording: { retentionHours: 168, video },
+      }).dispatchDue();
+      await settle(gateway);
+
+      const { noticeMessage } = gateway.joinRequests[0];
+      expect(noticeMessage).toContain("en:notetaker_meeting_notice_recorded:");
+      expect(noticeMessage).toContain(`en:${mediaKey}`);
+    });
+
     describe("colleague sharing disclosure", () => {
       const EXPECTED_SHARED_NOTICE = `en:notetaker_meeting_notice_shared:${JSON.stringify({ hostName: "Organizer" })}`;
 

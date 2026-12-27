@@ -1,6 +1,8 @@
 import { COMPANY_NAME } from "@calcom/lib/constants";
+import type { NotetakerRecordedMediaDto } from "@calcom/lib/dto/NotetakerStateDto";
 import type { TFunction } from "i18next";
 import { V2BaseEmailHtml } from "../components/V2BaseEmailHtml";
+import { getNotetakerAttendeeNoticeTexts } from "../lib/notetakerAttendeeNoticeTexts";
 
 interface NotetakerAttendeeNoticeEmailProps {
   language: TFunction;
@@ -9,17 +11,33 @@ interface NotetakerAttendeeNoticeEmailProps {
   bookingDate: string;
   hostName: string;
   isPending: boolean;
+  recordedMedia?: NotetakerRecordedMediaDto;
 }
 
 export const NotetakerAttendeeNoticeEmail = (
   props: NotetakerAttendeeNoticeEmailProps & Partial<React.ComponentProps<typeof V2BaseEmailHtml>>
 ) => {
-  const { language, recipientName, bookingTitle, bookingDate, hostName, isPending, ...baseProps } = props;
+  const {
+    language,
+    recipientName,
+    bookingTitle,
+    bookingDate,
+    hostName,
+    isPending,
+    recordedMedia,
+    ...baseProps
+  } = props;
+  const texts = getNotetakerAttendeeNoticeTexts({
+    t: language,
+    bookingTitle,
+    bookingDate,
+    hostName,
+    isPending,
+    recordedMedia,
+  });
 
   return (
-    <V2BaseEmailHtml
-      {...baseProps}
-      subject={language("notetaker_attendee_notice_email_subject", { title: bookingTitle })}>
+    <V2BaseEmailHtml {...baseProps} subject={texts.subject}>
       <p
         style={{
           fontSize: "32px",
@@ -28,22 +46,15 @@ export const NotetakerAttendeeNoticeEmail = (
           marginBottom: "40px",
           color: "black",
         }}>
-        {language("notetaker_attendee_notice_email_title")}
+        {texts.title}
       </p>
       {recipientName !== null && (
         <p style={{ fontWeight: 400, lineHeight: "24px" }}>
           {language("hi_user_name", { name: recipientName })},
         </p>
       )}
-      <p style={{ fontWeight: 400, lineHeight: "24px" }}>
-        {language(
-          isPending ? "notetaker_attendee_notice_email_body_pending" : "notetaker_attendee_notice_email_body",
-          { hostName, title: bookingTitle, date: bookingDate }
-        )}
-      </p>
-      <p style={{ fontWeight: 400, lineHeight: "24px" }}>
-        {language("notetaker_attendee_notice_email_how_to_object", { hostName })}
-      </p>
+      <p style={{ fontWeight: 400, lineHeight: "24px" }}>{texts.body}</p>
+      <p style={{ fontWeight: 400, lineHeight: "24px" }}>{texts.howToObject}</p>
       <p style={{ fontWeight: 400, lineHeight: "24px", marginTop: "32px", marginBottom: "8px" }}>
         {language("happy_scheduling")},
       </p>

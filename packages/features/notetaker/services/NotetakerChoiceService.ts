@@ -12,7 +12,7 @@ import { ErrorWithCode } from "@calcom/lib/errors";
 import { readAdHocBookingMetadata } from "../lib/adHocMeeting";
 import { isCalendarMeetingBookingMetadata } from "../lib/calendarMeeting";
 import type { NotetakerConfig } from "../lib/config";
-import { isNotetakerBotProviderUsable } from "../lib/config";
+import { getNotetakerRecordedMedia, isNotetakerBotProviderUsable } from "../lib/config";
 import { getBookingNotetakerEligibility, getEventTypeNotetakerAvailability } from "../lib/eligibility";
 import { parseEventTypeLocations } from "../lib/eventTypeLocations";
 import type { INotetakerMembershipLookup } from "../lib/membershipLookup";
@@ -277,6 +277,7 @@ export class NotetakerChoiceService {
       isRecurring: booking.recurringEventId !== null,
       isAdHoc: readAdHocBookingMetadata(booking.metadata).isAdHoc,
       isCalendarMeeting: isCalendarMeetingBookingMetadata(booking.metadata),
+      recordedMedia: getNotetakerRecordedMedia(this.deps.config),
       session: stateSession ? toSessionDto(stateSession) : null,
       transcript: transcript ? toTranscriptDto(transcript) : null,
       summary: summary ? toNotetakerSummaryDto(summary) : null,
@@ -337,6 +338,7 @@ export class NotetakerChoiceService {
       sharedWithColleagues:
         (await this.deps.accessService.resolveSharingScope(toNotetakerSharingSource(context))) !== null,
       supportedLocationTypes: availability.supportedLocationTypes,
+      recordedMedia: getNotetakerRecordedMedia(this.deps.config),
     };
   }
 

@@ -26,6 +26,9 @@ export type NotetakerChoiceSourceDto = "HOST" | "EVENT_TYPE_DEFAULT" | "CALENDAR
 
 export type NotetakerBotProviderDto = "SELF_HOSTED" | "RECALL" | "FAKE";
 
+/** What the bot provider stores in addition to the transcript. */
+export type NotetakerRecordedMediaDto = "NONE" | "AUDIO" | "AUDIO_AND_VIDEO";
+
 export type NotetakerIneligibilityReasonDto =
   | "FEATURE_DISABLED"
   | "UNSUPPORTED_PLATFORM"
@@ -74,6 +77,7 @@ export type NotetakerStateDto = {
   isRecurring: boolean;
   isAdHoc: boolean;
   isCalendarMeeting: boolean;
+  recordedMedia?: NotetakerRecordedMediaDto;
   session: {
     id: string;
     status: NotetakerSessionStatusDto;
@@ -108,4 +112,5 @@ export type NotetakerDisclosureDto = {
   onBehalfOf: string | null;
   supportedLocationTypes: string[];
   sharedWithColleagues?: boolean;
+  recordedMedia?: NotetakerRecordedMediaDto;
 };

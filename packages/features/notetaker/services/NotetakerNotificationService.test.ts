@@ -16,6 +16,7 @@ import { ErrorCode } from "@calcom/lib/errorCodes";
 import { ErrorWithCode } from "@calcom/lib/errors";
 import { createInstance, type TFunction } from "i18next";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { getNotetakerConfig } from "../lib/config";
 import type { INotetakerUserLookup, NotetakerUserRecord } from "../lib/userLookup";
 import type {
   BookingNotetakerRecord,
@@ -77,6 +78,7 @@ const NOTICE_INPUT_FIELDS: string[] = [
   "locale",
   "logoHref",
   "organizationId",
+  "recordedMedia",
   "t",
   "timeZone",
   "to",
@@ -280,7 +282,7 @@ describe("NotetakerNotificationService", () => {
       calendarMeetingRepository,
       organizationUrlService,
       logger,
-      config: { admitPromptEmailsEnabled: true },
+      config: { ...getNotetakerConfig({}), admitPromptEmailsEnabled: true },
     });
     repositories.store.addBooking(buildBooking());
   });
@@ -930,6 +932,7 @@ describe("NotetakerNotificationService", () => {
         expect(input.isPending).toBe(false);
         expect(input.to).toEqual({ email: ANN, name: "Guest Person" });
         expect(Object.keys(input).sort()).toEqual(NOTICE_INPUT_FIELDS);
+        expect(input.recordedMedia).toBe("NONE");
       });
 
       it("falls back to the app name when the booking has no organizer", async () => {
@@ -1198,7 +1201,7 @@ describe("NotetakerNotificationService", () => {
           calendarMeetingRepository,
           organizationUrlService,
           logger,
-          config: { admitPromptEmailsEnabled: false },
+          config: { ...getNotetakerConfig({}), admitPromptEmailsEnabled: false },
         });
         userLookup.users = [buildUser(1), buildUser(2)];
         await seedEnabled(1);
@@ -2402,7 +2405,7 @@ describe("NotetakerNotificationService", () => {
           userRepository: userLookup,
           calendarMeetingRepository,
           logger,
-          config: { admitPromptEmailsEnabled: true },
+          config: { ...getNotetakerConfig({}), admitPromptEmailsEnabled: true },
         });
         await seedSession();
 

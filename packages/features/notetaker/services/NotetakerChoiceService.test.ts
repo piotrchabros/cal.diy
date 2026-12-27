@@ -813,6 +813,7 @@ describe("NotetakerChoiceService", () => {
         isRecurring: false,
         isAdHoc: false,
         isCalendarMeeting: false,
+        recordedMedia: "NONE",
         session: null,
         transcript: null,
         summary: null,
@@ -1521,6 +1522,7 @@ describe("NotetakerChoiceService", () => {
       expect(Object.keys(result).sort()).toEqual([
         "enabledByDefault",
         "onBehalfOf",
+        "recordedMedia",
         "sharedWithColleagues",
         "supportedLocationTypes",
       ]);
@@ -1529,6 +1531,7 @@ describe("NotetakerChoiceService", () => {
         onBehalfOf: "Organizer",
         sharedWithColleagues: false,
         supportedLocationTypes: [MeetLocationType],
+        recordedMedia: "NONE",
       });
     });
 
@@ -1662,6 +1665,7 @@ describe("NotetakerChoiceService", () => {
         onBehalfOf: "Organizer",
         sharedWithColleagues: false,
         supportedLocationTypes: [MeetLocationType],
+        recordedMedia: "NONE",
       });
     });
 

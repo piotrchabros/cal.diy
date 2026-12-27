@@ -126,6 +126,7 @@ describe("notetakerDisclosureHandler", () => {
     expect(Object.keys(result).sort()).toEqual([
       "enabledByDefault",
       "onBehalfOf",
+      "recordedMedia",
       "sharedWithColleagues",
       "supportedLocationTypes",
     ]);
@@ -142,6 +143,7 @@ describe("notetakerDisclosureHandler", () => {
       onBehalfOf: "Organizer",
       sharedWithColleagues: false,
       supportedLocationTypes: [MeetLocationType],
+      recordedMedia: "NONE",
     });
   });
 
@@ -151,6 +153,7 @@ describe("notetakerDisclosureHandler", () => {
       onBehalfOf: "Organizer",
       sharedWithColleagues: false,
       supportedLocationTypes: [MeetLocationType],
+      recordedMedia: "NONE",
     });
   });
 

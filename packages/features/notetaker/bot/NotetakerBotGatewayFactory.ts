@@ -40,6 +40,7 @@ export class NotetakerBotGatewayFactory {
           client: new RecallApiClient({ apiKey, region }),
           findExternalRef,
           agent: getRecallMeetingAgentOptions(config, webappUrl),
+          recording: config.recallRecording,
         }),
         provider: "RECALL",
         livenessTimeoutSeconds: getRecallLivenessTimeoutSeconds(config.limits),
