@@ -57,6 +57,7 @@ function buildConfig(): NotetakerConfig {
     googleAccountEmail: null,
     botName: null,
     recall: null,
+    recallRecording: { retentionHours: 168, video: true, audioOnlyEventTypeIds: [] },
   };
 }
 
