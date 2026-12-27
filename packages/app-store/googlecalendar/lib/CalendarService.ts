@@ -26,6 +26,19 @@ import { RRule } from "rrule";
 import { AxiosLikeResponseToFetchResponse } from "../../_utils/oauth/AxiosLikeResponseToFetchResponse";
 import { CalendarAuth } from "./CalendarAuth";
 
+const CREATED_EVENT_PATCH_RETRY_DELAYS_MS = [500, 1500];
+const GOOGLE_RATE_LIMIT_REASONS = ["rateLimitExceeded", "userRateLimitExceeded"];
+
+// Google reports rate limits as 429 or as 403 with a reason; a plain 403 is a permission problem.
+function isGoogleRateLimitError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  const { code, status, errors } = error as { code?: unknown; status?: unknown; errors?: unknown };
+  if (Number(code) === 429 || Number(status) === 429) return true;
+  return (
+    Array.isArray(errors) && errors.some((entry) => GOOGLE_RATE_LIMIT_REASONS.includes(entry?.reason))
+  );
+}
+
 type FreeBusyArgs = { timeMin: string; timeMax: string; items: { id: string }[] };
 
 const log = logger.getSubLogger({ prefix: ["app-store/googlecalendar/lib/CalendarService"] });
@@ -296,7 +309,7 @@ class GoogleCalendarService implements Calendar {
       }
 
       if (event && event.id && event.hangoutLink) {
-        await calendar.events.patch({
+        await this.patchCreatedEvent(calendar, {
           // Update the same event but this time we know the hangout link
           calendarId: selectedCalendar,
           eventId: event.id || "",
@@ -344,6 +357,33 @@ class GoogleCalendarService implements Calendar {
       throw error;
     }
   }
+  /**
+   * The event with its Meet link already exists here, so a failed patch only costs the link in the description.
+   * Throwing would make the booking look failed: no confirmation emails and no stored event or Meet link.
+   */
+  private async patchCreatedEvent(
+    calendar: calendar_v3.Calendar,
+    params: calendar_v3.Params$Resource$Events$Patch
+  ): Promise<void> {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await calendar.events.patch(params);
+        return;
+      } catch (error) {
+        const delayMs = CREATED_EVENT_PATCH_RETRY_DELAYS_MS[attempt];
+        if (delayMs !== undefined && isGoogleRateLimitError(error)) {
+          await new Promise((resolve) => setTimeout(resolve, delayMs));
+          continue;
+        }
+        this.log.warn("Created the Google Calendar event but could not add the Meet link to its details", {
+          attempts: attempt + 1,
+          error: error instanceof Error ? error.message : "unknown error",
+        });
+        return;
+      }
+    }
+  }
+
   async getFirstEventInRecurrence(
     recurringEventId: string | null | undefined,
     selectedCalendar: string,
